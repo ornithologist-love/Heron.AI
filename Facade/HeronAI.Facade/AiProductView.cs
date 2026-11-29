@@ -505,9 +505,51 @@ public sealed partial class AiProductView : UserControl
                         completion.TrySetResult(result.Clone());
                     else completion.TrySetException(new InvalidOperationException("HeronAI presentation request failed."));
                     break;
+                case "heron-ai-workbench-layout-load":
+                    if (root.TryGetProperty("id", out var loadId) && loadId.ValueKind == JsonValueKind.String)
+                        ReplyWorkbenchLayout(loadId.GetString()!, true, _runtime.WorkbenchLayoutStore.Load());
+                    break;
+                case "heron-ai-workbench-layout-save":
+                    if (root.TryGetProperty("id", out var saveId) && saveId.ValueKind == JsonValueKind.String &&
+                        root.TryGetProperty("payload", out var layoutPayload))
+                        ReplyWorkbenchLayout(saveId.GetString()!, _runtime.WorkbenchLayoutStore.Save(layoutPayload), null);
+                    break;
             }
         }
         catch (JsonException) { }
+    }
+
+    private void ReplyWorkbenchLayout(string id, bool ok, string? rawJson)
+    {
+        if (_disposed || _browserReleased) return;
+        string serialized;
+        if (rawJson == null)
+        {
+            serialized = JsonSerializer.Serialize(new { @event = "heron-ai-workbench-layout-response", id, ok }, WebJson);
+        }
+        else
+        {
+            using var parsed = JsonDocument.Parse(rawJson);
+            serialized = JsonSerializer.Serialize(new
+            {
+                @event = "heron-ai-workbench-layout-response",
+                id,
+                ok,
+                payload = parsed.RootElement,
+            }, WebJson);
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (!_disposed && !_browserReleased)
+                        await _browser.InvokeScript($"window.postMessage({serialized},'*')");
+                });
+            }
+            catch { }
+        });
     }
 
     private static TaskCompletionSource NewReady() => new(TaskCreationOptions.RunContinuationsAsynchronously);

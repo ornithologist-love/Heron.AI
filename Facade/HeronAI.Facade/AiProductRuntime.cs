@@ -27,6 +27,7 @@ public sealed partial class AiProductRuntime : IAsyncDisposable
     private string _productRoot;
     private readonly object _stdinLock = new();
     private readonly AiExternalBrowser _externalBrowser;
+    private readonly AiWorkbenchLayoutStore _workbenchLayoutStore;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private Process? _process;
     private Task? _stdoutTask;
@@ -47,8 +48,11 @@ public sealed partial class AiProductRuntime : IAsyncDisposable
         Logger = logger ?? NullLogger.Instance;
         _developmentHmr = ReadDevelopmentHmr();
         _externalBrowser = new AiExternalBrowser(StateDirectory, WebViewProfileDirectory, ReportBrowserDiagnostic);
+        _workbenchLayoutStore = new AiWorkbenchLayoutStore(LocalRootDirectory);
     }
     internal ILogger Logger { get; }
+    internal AiWorkbenchLayoutStore WorkbenchLayoutStore => _workbenchLayoutStore;
+    public string LocalRootDirectory => Path.GetFullPath(_options.LocalRoot ?? StateDirectory);
     public event Action<JsonElement>? EventReceived;
     public event Action<Process>? ProcessStarted;
     public event Action<string>? DiagnosticReceived;
