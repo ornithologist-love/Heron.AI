@@ -7,6 +7,31 @@ import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
 import { pathToFileURL } from 'node:url'
 
+function migrateReasoningEfforts(entry) {
+  if (!entry || typeof entry !== 'object' || !Array.isArray(entry.reasoningEfforts)) return false
+  const levels = entry.reasoningEfforts.filter(level => typeof level === 'string' && level)
+  const thinking = levels.some(level => level !== 'off')
+  entry.reasoningEfforts = thinking
+    ? Object.fromEntries(levels.map(level => [level, level === 'off' ? null : level]))
+    : false
+  return true
+}
+
+function migratePiAiConfig(config) {
+  if (!config || typeof config !== 'object' || !config.providers || typeof config.providers !== 'object') return false
+  let changed = false
+  for (const provider of Object.values(config.providers)) {
+    if (!provider || typeof provider !== 'object') continue
+    if (Array.isArray(provider.models)) {
+      for (const model of provider.models) if (migrateReasoningEfforts(model)) changed = true
+    }
+    if (provider.modelOverrides && typeof provider.modelOverrides === 'object' && !Array.isArray(provider.modelOverrides)) {
+      for (const model of Object.values(provider.modelOverrides)) if (migrateReasoningEfforts(model)) changed = true
+    }
+  }
+  return changed
+}
+
 // ConfigEditor records a plugin name as well as its id. Generated-cache names
 // must be re-addressed before the Loader applies the saved profile layer.
 export async function prepareRcProfileEntries(profileDir, stateDir, entries, productThemes = []) {
@@ -112,6 +137,8 @@ export async function prepareRcProfileEntries(profileDir, stateDir, entries, pro
         changed = true
       }
     }
+    const piAiRow = rows.find(row => row.id === 'heron-ai-llm-pi-ai' || row.id === 'llm-pi-ai')
+    if (migratePiAiConfig(piAiRow?.config)) changed = true
     // HERON_AI palettes used to live in DSH's own theme setting. DSH keeps only
     // light/dark/system; a saved palette moves to heron-ai-theme-preference and the
     // palette snapshots the old settings editor saved are dropped.
@@ -158,7 +185,8 @@ export async function prepareRcSettings(options) {
     // Retired replacements stored preferences under their own row ids.
     const retiredNamespaces = [['common-agent-presets', 'agent-preset-registry'], ['heron-ai-settings-shell', 'ui-settings-general'], ['common-directory-picker', 'directory-picker'], ['heron-ai-model-settings', 'ui-settings-models'], ['heron-ai-deliverables', 'ui-deliverables'], ['heron-ai-chat', 'ui-chat'], ['heron-ai-session-controller', 'session-controller'], ['heron-ai-commands', 'ui-commands'], ['heron-ai-conversation', 'ui-conversation']]
       .filter(([retired]) => settings[retired] !== undefined)
-    if (old === undefined && oldModels === undefined && !retiredNamespaces.length) return
+    const piAiChanged = migratePiAiConfig(oldModels) || migratePiAiConfig(settings['heron-ai-llm-pi-ai'])
+    if (old === undefined && oldModels === undefined && !retiredNamespaces.length && !piAiChanged) return
     if (old !== undefined && (!old || typeof old !== 'object' || Array.isArray(old))) throw Error('旧版预设设置格式无效，原文件已保留。')
     const selectedDefault = old?.modeSelectionEnabled === false ? 'standard' : old?.default
     if (selectedDefault !== undefined && typeof selectedDefault !== 'string') throw Error('旧版默认预设格式无效，原文件已保留。')
@@ -177,6 +205,7 @@ export async function prepareRcSettings(options) {
       if (settings['heron-ai-llm-pi-ai'] === undefined) settings['heron-ai-llm-pi-ai'] = oldModels
       delete settings['llm-pi-ai']
     }
+    migratePiAiConfig(settings['heron-ai-llm-pi-ai'])
     await writeFileAtomic(file, yaml.dump(settings, { noRefs: true, lineWidth: -1 }), { mode: 0o600 })
   }, { waitMs: 30000 })
 }
