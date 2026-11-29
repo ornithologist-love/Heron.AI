@@ -1,43 +1,50 @@
 /**
- * Center-column tracking (extracted from Sidebar.tsx, behavior identical):
- * the bottom workbench spans ONLY the app shell's center column ("squeezes
- * the agent output area") — it starts at the app sidebar's right edge and
- * ends at the details column's left edge. Measured directly from the
- * AppFrame's center column DOM (center-column.ts anchors on the conversation
- * slot host — `main.conversation` on DSH 0.1.5-alpha.2+, `conversation` on
- * alpha.1 — and walks up the transparent `display: contents` slot hosts to
- * the column; layout.css's center column) so the workbench tracks the
- * column's
- * real horizontal edges, including the animated track moves while DSH's
- * native right Sidebar opens/closes; a frame that never appears keeps the
- * initial zero-size fallback (the panel renders at 0 width until measured).
- * The rect lives in a REF (not state): the open/close transition resizes
+ * Center-column tracking: the docked panels are placed against the app
+ * shell's CENTER column (the conversation output + composer). The column is
+ * measured directly from the AppFrame's DOM (center-column.ts anchors on the
+ * conversation slot host — `main.conversation` on DSH 0.1.5-alpha.2+,
+ * `conversation` on alpha.1 — and walks up the transparent
+ * `display: contents` slot hosts to the column; layout.css pushes that same
+ * node) and reported as {@link ColumnGeometry}: its border box and current
+ * margins, as distances from each viewport edge. The shell turns that into
+ * every panel's placement (layout-push.ts `panelPlacement`), so the panels
+ * track the column's real edges — including the animated margin moves while
+ * a panel opens/closes, and DSH's native columns resizing around it; a
+ * column that never appears keeps the unmeasured fallback.
+ * The geometry lives in a REF (not state): the open/close transition resizes
  * the center column EVERY frame for its duration, and reacting per frame
  * with setState re-renders the whole Sidebar (every mounted tab) at
- * animation cadence — the visible toggle jank (#315). measureCenter
- * writes the bottom panel's edges directly (same DOM-write pattern as
- * applyDrag), so the panel still tracks the column per frame with zero
- * React work; `centerMeasured` flips ONCE to gate the hidden→visible
- * first-paint fallback.
+ * animation cadence — the visible toggle jank (#315). `onMeasure` writes the
+ * panels' edges directly (same DOM-write pattern as the resize drag), so the
+ * panels still track the column per frame with zero React work;
+ * `centerMeasured` flips ONCE to gate the hidden→visible first-paint
+ * fallback.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { resolveCenterColumn } from '../center-column.ts'
+import { PANEL_SIDES } from '../dock/panel-state.ts'
+import { UNMEASURED_COLUMN, type ColumnGeometry } from '../layout-push.ts'
+
+function pixels(value: string): number {
+  const parsed = parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
 
 export function useCenterColumn(
-  /** The bottom panel element: measureCenter writes its edges directly. */
-  bottomRef: { readonly current: HTMLDivElement | null },
-  /** Re-runs the whole locate/measure chain on change (opening the bottom
-   *  panel re-runs the chain: a panel opened before the center column was
-   *  ever found must not stay invisible forever). */
-  bottomOpen: boolean | undefined,
+  /** Receives every fresh measurement: place the panels from it (stable callback). */
+  onMeasure: (geometry: ColumnGeometry) => void,
+  /** Re-runs the whole locate/measure chain on change (opening a panel
+   *  re-runs the chain: a panel opened before the center column was ever
+   *  found must not stay invisible forever). */
+  anyPanelOpen: boolean | undefined,
 ) {
-  const centerRectRef = useRef({ left: 0, right: 0 })
+  const columnRef = useRef<ColumnGeometry>(UNMEASURED_COLUMN)
   const [centerMeasured, setCenterMeasured] = useState(false)
   // Refs keep the measure step stable across renders and let it skip work
-  // mid-drag: during a width/corner drag the layout push resizes the center
-  // column every frame, and reacting (setCenterRect → re-render) would
-  // re-introduce the drag lag this shell deliberately avoids. applyDrag
-  // writes the bottom panel's edges directly, so measurement pauses then.
+  // mid-drag: during a resize drag the layout push resizes the center column
+  // every frame, and reacting (re-measure → re-place) would re-introduce the
+  // drag lag this shell deliberately avoids. The drag places the panels from
+  // its own arithmetic, so measurement pauses then.
   const centerColRef = useRef<HTMLElement | null>(null)
   const draggingRef = useRef(false)
   const measureCenter = useCallback((): void => {
@@ -53,19 +60,18 @@ export function useCenterColumn(
       return
     }
     const rect = col.getBoundingClientRect()
-    // Ref + direct DOM write (see the centerRectRef comment): the bottom
-    // panel keeps tracking the center column per frame during the right
-    // panel's open/close animation without re-rendering the shell. The
-    // one-shot measured flip renders the panel visible once (a stale
-    // {0,0} fallback would flash full-width).
-    centerRectRef.current = { left: rect.left, right: rect.right }
-    const bottom = bottomRef.current
-    if (bottom !== null) {
-      bottom.style.setProperty('left', `${rect.left}px`)
-      bottom.style.setProperty('right', `${window.innerWidth - rect.right}px`)
+    const style = getComputedStyle(col)
+    const geometry: ColumnGeometry = {
+      box: { left: rect.left, right: window.innerWidth - rect.right, top: rect.top, bottom: window.innerHeight - rect.bottom },
+      margin: { left: 0, right: 0, top: 0, bottom: 0 },
     }
+    for (const side of PANEL_SIDES) {
+      geometry.margin[side] = pixels(style.getPropertyValue(`margin-${side}`))
+    }
+    columnRef.current = geometry
+    onMeasure(geometry)
     setCenterMeasured(prev => (prev ? prev : true))
-  }, [bottomRef])
+  }, [onMeasure])
   useEffect(() => {
     let disposed = false
     let observer: ResizeObserver | undefined
@@ -112,7 +118,7 @@ export function useCenterColumn(
         // job — no forced measurement here, because a forced
         // getBoundingClientRect per mutation would reflow the shell at
         // mutation cadence. The tag retargets with the ref: layout.css's
-        // bottom-push rule anchors on [data-dsh-center-col], so exactly the
+        // push rule anchors on [data-dsh-center-col], so exactly the
         // measured node carries it (a stale tag on a swapped-out node would
         // leave the push rule anchorless or doubled).
         centerColRef.current?.removeAttribute('data-dsh-center-col')
@@ -173,7 +179,7 @@ export function useCenterColumn(
     // column under a REUSED #root child (React swaps nodes in place, so
     // #root's childList never changes and the watcher above never fires).
     // Watching <html>'s style attribute catches that re-sync: the push
-    // rewrite re-locates and re-measures, so the bottom panel recovers
+    // rewrite re-locates and re-measures, so the panels recover
     // instead of staying hidden on a stale {0,0} center rect.
     const htmlStyleWatcher = new MutationObserver(scheduleLocate)
     htmlStyleWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
@@ -187,11 +193,11 @@ export function useCenterColumn(
       centerColRef.current?.removeAttribute('data-dsh-center-col')
       centerColRef.current = null
     }
-    // Opening the bottom panel re-runs the whole locate/measure chain: a
+    // Opening a panel re-runs the whole locate/measure chain: a
     // panel opened before the center column was ever found must not stay
     // invisible forever (the HMR recovery path depends on the observers
     // above, this is the belt-and-braces retry for the open moment itself).
-  }, [measureCenter, bottomOpen])
+  }, [measureCenter, anyPanelOpen])
 
-  return { centerColRef, centerRectRef, centerMeasured, measureCenter, draggingRef }
+  return { centerColRef, columnRef, centerMeasured, measureCenter, draggingRef }
 }

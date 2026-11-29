@@ -87,7 +87,7 @@ function sidebarCtx(sessionId: string): {
   return {
     ctx,
     store,
-    tabs: () => allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs),
+    tabs: () => allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs),
   }
 }
 

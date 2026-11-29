@@ -29,7 +29,7 @@ setupReactAct()
 
 import { TabBar } from '../src/client/TabBar.tsx'
 import { Workbench, type WorkbenchActions } from '../src/client/split-pane.tsx'
-import type { SidebarState, SidebarTab, SplitNode } from '../src/client/state.ts'
+import { makeDefaultState, updatePanel, type SidebarState, type SidebarTab, type SplitNode } from '../src/client/state.ts'
 
 /** The strip's right-actions wrappers (empty when nothing renders). */
 function rightActionsEls(root: ParentNode): HTMLElement[] {
@@ -184,14 +184,8 @@ function nestedSplitTree(): SplitNode {
 describe('Workbench right-actions forwarding', () => {
   it('renders each pane’s own actions with its own active tab and paneId, through nested splits', () => {
     const state: SidebarState = {
+      ...updatePanel(makeDefaultState(), 'bottom', { open: true, size: 220, tree: nestedSplitTree() }),
       activePane: 'p1',
-      nextBrowser: 1,
-      expanded: [],
-      revealed: [],
-      unread: [],
-      bottomOpen: true,
-      bottomHeight: 220,
-      bottomSplits: nestedSplitTree(),
     }
     const resolver = vi.fn((tab: SidebarTab, paneId: string) =>
       createElement('span', { 'data-pane': paneId }, `${paneId}:${tab.id}`))
@@ -201,6 +195,7 @@ describe('Workbench right-actions forwarding', () => {
     act(() => {
       root.render(createElement(Workbench, {
         state,
+        tree: state.panels.bottom.tree,
         newTabOptions: [],
         actions: stubActions(),
         onNewTab: () => {},

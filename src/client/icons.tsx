@@ -1,17 +1,11 @@
 /**
- * Icons the sidebar needs beyond the primitives set: the bottom-workbench
- * toggle and the settings-page / file-viewer glyphs. Per-tab icons live on
+ * Icons the sidebar needs beyond the primitives set: the settings-page /
+ * file-viewer glyphs (the panel toggles turn the primitive left-panel glyph
+ * per side through `PANEL_SIDE_META.iconTransform`). Per-tab icons live on
  * the tab descriptors (`descriptor.icon`), not in a type-keyed switch — the
  * icon mapping was registry-ized with the tab types.
  */
-import { IconPanelLeftOutlineRegular, type IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
-
-/** Bottom toggle: reuse the native panel glyph, rotated toward the bottom. */
-export const IconPanelBottomOutline16 = ({ size = 16, className }: IconProps) => (
-  <span className={className} style={{ display: 'inline-flex', width: size, height: size, transform: 'rotate(-90deg)' }}>
-    <IconPanelLeftOutlineRegular size={size} />
-  </span>
-)
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
 
 /**
  * Settings-navigation glyph for the "Side card" section. The shell asks for a

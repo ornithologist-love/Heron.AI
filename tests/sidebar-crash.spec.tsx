@@ -2,9 +2,8 @@
  * Sidebar crash tests — the failure modes behind issue #31 plus the store's
  * listener containment.
  *
- * 1. Layout-push leak: the layout-push effect writes
- *    `--dsh-sidebar-height` on document.documentElement (the right column
- *    belongs to DSH's native Sidebar, so no width is pushed).
+ * 1. Layout-push leak: the layout-push effect writes every side's push
+ *    variable (`PANEL_SIDE_META[side].cssVar`) on document.documentElement.
  *    Unmounting the Sidebar for ANY reason (error-boundary swap, plugin
  *    disable, HMR) must clear it — otherwise layout.css keeps squeezing
  *    `#root` with a stale margin and "the sidebar cannot be hidden" until a
@@ -37,7 +36,7 @@ import { setupReactAct } from './test-utils.ts'
 setupReactAct()
 
 import { Sidebar } from '../src/client/Sidebar.tsx'
-import { createSidebarStore, setBottomHeight, toggleBottomPanel, type SidebarStore } from '../src/client/state.ts'
+import { PANEL_SIDES, PANEL_SIDE_META, createSidebarStore, setPanelSize, togglePanel, type SidebarStore } from '../src/client/state.ts'
 import { createBetterSidebarService, type BetterSidebarService } from '../src/client/service.ts'
 import { t } from '../src/client/locales.ts'
 
@@ -153,34 +152,27 @@ afterEach(() => {
 })
 
 describe('test harness', () => {
-  // The leak guard itself lives in `afterEach` (no interval may outlive a
-  // test). A poll that never settles keeps the 1s `session.phase` interval
-  // armed from mount to the end of the test — which is exactly the state the
-  // old harness (wipe the DOM, never unmount) leaked past teardown: the timer
-  // fired after jsdom was gone, React read a missing `window`, and an
-  // all-green run went red on `Errors 1`. The assertion below proves the
-  // armed state was really reached, so this test cannot pass vacuously.
-  it('arms the session-phase poller, so afterEach has something to clear', () => {
+  it('clears all armed intervals (such as the center-column retry timer) on unmount', () => {
     vi.stubGlobal('fetch', () => new Promise(() => {}))
     mountSidebar()
     expect(
       liveIntervals.size,
-      'the hanging route must leave the poller armed',
+      'the missing center column leaves the retry timer armed while mounted',
     ).toBeGreaterThan(0)
   })
 })
 
 describe('layout-push variable cleanup', () => {
-  it('clears --dsh-sidebar-height when the sidebar unmounts (and never pushes a width)', () => {
+  it('writes every side push and clears them all when the sidebar unmounts', () => {
     const { unmount } = mountSidebar()
     const htmlStyle = document.documentElement.style
     // A fresh session seeds the bottom workbench collapsed: the push is 0.
-    expect(htmlStyle.getPropertyValue('--dsh-sidebar-height')).toBe('0px')
-    // The right column is DSH's native Sidebar — this shell writes no width.
-    expect(htmlStyle.getPropertyValue('--dsh-sidebar-width')).toBe('')
+    expect(htmlStyle.getPropertyValue('--dsh-sidebar-bottom')).toBe('0px')
+    // Every collapsed side pushes 0px too.
+    for (const side of PANEL_SIDES) expect(htmlStyle.getPropertyValue(PANEL_SIDE_META[side].cssVar)).toBe('0px')
     // Any unmount (boundary swap, plugin disable, HMR) must release the push.
     unmount()
-    expect(htmlStyle.getPropertyValue('--dsh-sidebar-height')).toBe('')
+    for (const side of PANEL_SIDES) expect(htmlStyle.getPropertyValue(PANEL_SIDE_META[side].cssVar)).toBe('')
   })
 
   it('a size change (release commit) re-applies the variable without removing it mid-commit', () => {
@@ -188,9 +180,9 @@ describe('layout-push variable cleanup', () => {
     const htmlStyle = document.documentElement.style
     const removeSpy = vi.spyOn(htmlStyle, 'removeProperty')
     // Simulate a drag release: the bottom panel opens and its height commits.
-    act(() => { store.reduce(toggleBottomPanel) })
-    act(() => { store.reduce(s => setBottomHeight(s, 300)) })
-    expect(htmlStyle.getPropertyValue('--dsh-sidebar-height')).toBe('300px')
+    act(() => { store.reduce(s => togglePanel(s, 'bottom')) })
+    act(() => { store.reduce(s => setPanelSize(s, 'bottom', 300)) })
+    expect(htmlStyle.getPropertyValue('--dsh-sidebar-bottom')).toBe('300px')
     // The commit must NOT have removed the variables at any point. React
     // runs every effect cleanup before every effect setup in a commit, so a
     // cleanup here would remove the variables before the draggingRef effect
@@ -202,11 +194,11 @@ describe('layout-push variable cleanup', () => {
     // the full page then bounce back" flash.
     const removalProps = removeSpy.mock.calls
       .map(call => call[0] as string)
-      .filter(prop => prop === '--dsh-sidebar-height')
+      .filter(prop => prop === '--dsh-sidebar-bottom')
     expect(removalProps).toHaveLength(0)
     // Only unmounting may remove it (issue #31).
     unmount()
-    expect(removeSpy.mock.calls.some(call => call[0] === '--dsh-sidebar-height')).toBe(true)
+    expect(removeSpy.mock.calls.some(call => call[0] === '--dsh-sidebar-bottom')).toBe(true)
     removeSpy.mockRestore()
   })
 })
@@ -227,8 +219,8 @@ describe('tab crash containment', () => {
     // is still there and the layout push is still live (the content open
     // expanded the panel).
     expect(container.querySelector(`[aria-label="${t('collapseBottomPanel')}"]`)).not.toBeNull()
-    expect(document.documentElement.style.getPropertyValue('--dsh-sidebar-height')).toBe(
-      `${store.getSnapshot().state!.bottomHeight}px`,
+    expect(document.documentElement.style.getPropertyValue('--dsh-sidebar-bottom')).toBe(
+      `${store.getSnapshot().state!.panels.bottom.size}px`,
     )
   })
 
@@ -274,12 +266,12 @@ describe('store listener containment', () => {
     })
     // The mutation drives notify() from inside act(); before the isolation
     // this call threw straight out of the store into the commit phase.
-    expect(() => { act(() => { store.reduce(toggleBottomPanel) }) }).not.toThrow()
+    expect(() => { act(() => { store.reduce(s => togglePanel(s, 'bottom')) }) }).not.toThrow()
     // The shell is intact (the collapse control is still mounted) and the
     // mutation landed for everyone else.
     expect(container.textContent).not.toContain('dsh-better-sidebar:')
     expect(container.querySelector(`[aria-label="${t('collapseBottomPanel')}"]`)).not.toBeNull()
-    expect(store.getSnapshot().state!.bottomOpen).toBe(true)
+    expect(store.getSnapshot().state!.panels.bottom.open).toBe(true)
     // The crash is reported rather than swallowed silently.
     expect(errorSpy).toHaveBeenCalled()
     unsubscribe()

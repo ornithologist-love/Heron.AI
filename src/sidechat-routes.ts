@@ -326,10 +326,9 @@ async function parentAgentOf(ctx: Context, sessionId: string): Promise<Agent | u
   const live = liveThreadAgent(ctx, sessionId)
   if (live !== undefined) return live
   const controller = ctx.get('sessionController') as SessionControllerFace | undefined
-  const resolve = controller?.resolveAgent
-  if (typeof resolve !== 'function') return undefined
+  if (typeof controller?.resolveAgent !== 'function') return undefined
   try {
-    const resolved = await resolve(sessionId)
+    const resolved = await controller.resolveAgent(sessionId)
     const agent = resolved?.agent
     return agent === undefined || agent === null ? undefined : agent as Agent
   } catch {

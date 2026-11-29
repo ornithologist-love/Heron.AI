@@ -13,7 +13,7 @@ import { hostWebSocketUrl } from '../host-route-url.ts'
 import { detectNewDirectSubagent } from '../subagent-detect.ts'
 import { detectNewJob } from '../subagent-jobs.ts'
 import { clientJobs, useJobsSnapshot } from '../jobs-client.ts'
-import { mountedSessionId } from '../native/surface.ts'
+import { mountedSessionId } from '../mounted-session.ts'
 import { t } from '../locales.ts'
 
 /**

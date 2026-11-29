@@ -27,7 +27,7 @@ import {
   type ContextDiagnostics,
   type ContextDiagnosticsSnapshot,
 } from './context-diagnostics.ts'
-import { mountedSessionId } from './native/surface.ts'
+import { mountedSessionId } from './mounted-session.ts'
 import { t, type CopyKey } from './locales.ts'
 import css from './context-diagnostics.module.css'
 

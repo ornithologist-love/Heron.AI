@@ -54,6 +54,21 @@ function setTabDragging(active: boolean): void {
   else document.body.removeAttribute('data-dsh-tab-dragging')
 }
 
+/**
+ * In-flight tab drag payload: HTML5 DnD `dragend` does not expose `dataTransfer`
+ * payloads in Chromium, so the active drag is tracked here for tear-off-to-float
+ * when a drag finishes over empty/non-dock space (`dropEffect === 'none'`).
+ */
+let activeTabDrag: TabDragPayload | null = null
+
+export function getActiveTabDrag(): TabDragPayload | null {
+  return activeTabDrag
+}
+
+export function clearActiveTabDrag(): void {
+  activeTabDrag = null
+}
+
 export function TabBar(props: {
   paneId: string
   tabs: SidebarTab[]
@@ -64,6 +79,8 @@ export function TabBar(props: {
   newTabOptions: NewTabOption[]
   /** Drop of a tab from any pane: (payload, insertBeforeTabId | null). */
   onDropTab: (payload: TabDragPayload, before: string | null) => void
+  /** Detach a tab into its own floating workbench window (context menu). */
+  onFloatTab?: (tabId: string, point?: { x: number; y: number }) => void
   /** Icon resolver for tab labels (reads from the tab descriptor registry). */
   getTabIcon?: (tab: SidebarTab) => ReactNode
   /** Badge resolver for tab labels (reads the descriptor's `badge`; the
@@ -98,7 +115,7 @@ export function TabBar(props: {
   onRevealInFileManager?: (path: string) => void
 }) {
   const {
-    paneId, tabs, active, onActivate, onClose, onNewTab, newTabOptions, onDropTab, getTabIcon, getTabBadge, getTabRightActions,
+    paneId, tabs, active, onActivate, onClose, onNewTab, newTabOptions, onDropTab, onFloatTab, getTabIcon, getTabBadge, getTabRightActions,
     isTabUnread,
     onRevealInFileManager,
   } = props
@@ -195,6 +212,7 @@ export function TabBar(props: {
   return (
     <div
       className={clsx(css.tabBar, dragOver && css.tabBarDrop)}
+      data-dsh-tabbar=""
       onDragOver={(event) => {
         // The strip owns drops on itself (merge into this pane); stopping
         // propagation keeps the pane root from also running its edge-zone
@@ -222,11 +240,16 @@ export function TabBar(props: {
             title={tab.title}
             draggable
             onDragStart={(event) => {
+              const payload: TabDragPayload = { tabId: tab.id, paneId }
+              activeTabDrag = payload
               setTabDragging(true)
-              event.dataTransfer.setData(TAB_DRAG_TYPE, serializeDrag({ tabId: tab.id, paneId }))
+              event.dataTransfer.setData(TAB_DRAG_TYPE, serializeDrag(payload))
               event.dataTransfer.effectAllowed = 'move'
             }}
-            onDragEnd={() => { setTabDragging(false); setDragOver(false) }}
+            onDragEnd={() => {
+              setTabDragging(false)
+              setDragOver(false)
+            }}
             onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }}
             onDrop={(event) => {
               event.preventDefault()
@@ -336,6 +359,7 @@ export function TabBar(props: {
             { id: 'closeRight', label: t('closeRightTabs'), ...(tabMenuIndex >= tabs.length - 1 ? { disabled: true } : {}) },
             { id: 'closeAll', label: t('closeAllTabs') },
             { id: 'revealInFileManager', label: t('revealTabInFileManager'), ...(canReveal ? {} : { disabled: true }) },
+            ...(onFloatTab === undefined ? [] : [{ id: 'floatTab', label: t('moveToFloatingWindow') }]),
           ]}
           onSelect={(id) => {
             const target = tabMenu
@@ -343,7 +367,9 @@ export function TabBar(props: {
             setTabMenu(null)
             const index = tabs.findIndex(tab => tab.id === target.tabId)
             if (index < 0) return
-            if (id === 'close') {
+            if (id === 'floatTab') {
+              onFloatTab?.(target.tabId, { x: target.x, y: target.y })
+            } else if (id === 'close') {
               onClose(target.tabId)
             } else if (id === 'closeOthers') {
               for (const tab of tabs) {
@@ -365,6 +391,7 @@ export function TabBar(props: {
           }}
           portal
           compact
+          contextual
           align="start"
           anchorPoint={tabMenu === null ? undefined : { x: tabMenu.x, y: tabMenu.y }}
           anchor={<span />}

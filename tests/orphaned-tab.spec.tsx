@@ -38,9 +38,9 @@ describe('sanitize keeps unregistered tab types', () => {
     }
     const clean = sanitizeState(raw)
     expect(clean).toBeDefined()
-    expect(typesOf(clean!.bottomSplits)).toContain('my-plugin:db')
+    expect(typesOf(clean!.panels.bottom.tree)).toContain('my-plugin:db')
     // The kept tab keeps its payload so a later registration can reuse it.
-    const leaf = clean!.bottomSplits as unknown as { kind: 'leaf'; tabs: Array<Record<string, unknown>> }
+    const leaf = clean!.panels.bottom.tree as unknown as { kind: 'leaf'; tabs: Array<Record<string, unknown>> }
     const kept = leaf.tabs.find(tab => tab.type === 'my-plugin:db')
     expect(kept).toMatchObject({ title: 'Database', path: '/data.sqlite' })
   })
@@ -59,7 +59,7 @@ describe('sanitize keeps unregistered tab types', () => {
     }
     const clean = sanitizeState(raw)
     expect(clean).toBeDefined()
-    expect(typesOf(clean!.bottomSplits)).toEqual(['some-plugin:page'])
+    expect(typesOf(clean!.panels.bottom.tree)).toEqual(['some-plugin:page'])
   })
 })
 

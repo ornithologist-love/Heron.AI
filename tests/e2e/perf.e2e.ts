@@ -189,7 +189,7 @@ test('measure: bottom-strip drag frame pacing', async ({ page }) => {
   await sendFirstMessage(page)
 
   // The plugin pushes no width ever (the right column is DSH's native
-  // Sidebar), so the drag must never write --dsh-sidebar-width — the guard
+  // Sidebar), so the drag must never write --dsh-sidebar-right — the guard
   // the drag lane locks, recorded here for the perf story.
   // 同上：入口按「屏幕内可见」断言与点击（其它会话的隐藏副本不算数）。
   const bottomExpand = page.locator('[data-dsh-bottom-toggle]:visible').first()
@@ -197,7 +197,7 @@ test('measure: bottom-strip drag frame pacing', async ({ page }) => {
   await bottomExpand.click()
   await expect
     .poll(async () => {
-      const value = await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-height')) || 0)
+      const value = await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-bottom')) || 0)
       return value
     }, { timeout: 90_000 })
     .toBeGreaterThan(0)
@@ -208,7 +208,7 @@ test('measure: bottom-strip drag frame pacing', async ({ page }) => {
     const pushWidths: number[] = []
     const loop = (): void => {
       frames.push(performance.now())
-      const width = parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-width'))
+      const width = parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-right'))
       pushWidths.push(Number.isNaN(width) ? 0 : width)
       requestAnimationFrame(loop)
     }
@@ -228,7 +228,7 @@ test('measure: bottom-strip drag frame pacing', async ({ page }) => {
         const strip = [...bottom.querySelectorAll<HTMLElement>('*')].find(el => getComputedStyle(el).cursor === 'row-resize')
         if (strip === undefined) return null
         const r = strip.getBoundingClientRect()
-        const heightVar = parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-height')) || 0
+        const heightVar = parseFloat(document.documentElement.style.getPropertyValue('--dsh-sidebar-bottom')) || 0
         return Math.abs((r.y + r.height / 2) - (window.innerHeight - heightVar))
       })
       return probe === null ? Number.NaN : probe

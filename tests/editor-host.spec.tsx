@@ -232,7 +232,7 @@ function setup(): {
   // when the files page is opened.
   service.openTab({ type: 'editor', title: 'Files', meta: { treeOpen: true } })
   const homeTab = (): SidebarTab =>
-    allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+    allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
       .find(tab => tab.type === 'editor' && tab.path === undefined)!
   // openSidebarFile reads the session cwd from ctx.sessions.
   const sessionsSnapshot = { byId: { [sessionId]: { cwd: '/tmp' } }, current: sessionId }
@@ -415,14 +415,14 @@ describe('EditorHost (files window)', () => {
       typeAndCommit(container.querySelector('input')!, '/tmp/a.ts')
       // The same tab id now carries the file (homeTab's path-less finder no
       // longer matches — look the tab up by id).
-      const after = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      const after = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.id === before.id)!
       expect(after.id).toBe(before.id)
       expect(after.path).toBe('/tmp/a.ts')
       expect(after.title).toBe('a.ts')
       expect(after.meta).toEqual({ treeOpen: true })
       // No new tab landed.
-      expect(allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)).toHaveLength(1)
+      expect(allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)).toHaveLength(1)
     } finally {
       unmount()
     }
@@ -435,7 +435,7 @@ describe('EditorHost (files window)', () => {
     const tabId = 'editor:/tmp/a.fake'
     service.openTab({ type: 'editor', title: 'a.fake', path: '/tmp/a.fake', id: tabId })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.id === tabId)!
     store.setPrefs({ ...store.getPrefs(), editorExplorer: true })
     const { container, unmount } = mountHost(ctx, store, fileTab)
@@ -464,7 +464,7 @@ describe('EditorHost (files window)', () => {
     const tabId = 'editor:/tmp/a.fake'
     ctx.betterSidebar.openTab({ type: 'editor', title: 'a.fake', path: '/tmp/a.fake', id: tabId })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.id === tabId)!
     store.setPrefs({ ...store.getPrefs(), editorExplorer: true })
     const { container, unmount } = mountHost(ctx, store, fileTab)
@@ -481,58 +481,19 @@ describe('EditorHost (files window)', () => {
     }
   })
 
-  it('in-place mode: a file another native type claims never asks about the draft', () => {
-    const { store, ctx } = setup()
-    const service = ctx.betterSidebar
-    registerDirtyViewer(service)
-    const resources: string[] = []
-    const claimedCtx = {
-      betterSidebar: service,
-      get: (name: string) => {
-        if (name === 'betterSidebar') return service
-        if (name === 'sidebarRightTabs') {
-          return { candidates: (address: string) => address.endsWith('.drawio') ? [{ kind: 'drawio' }] : [{ kind: 'editor' }] }
-        }
-        if (name === 'sidebarRight') {
-          return { openResource: (address: string) => { resources.push(address) } }
-        }
-        return undefined
-      },
-      sessions: ctx.sessions,
-    } as unknown as Context
-    service.openTab({ type: 'editor', title: 'a.fake', path: '/tmp/a.fake', id: 'editor:/tmp/a.fake', meta: { treeOpen: false } })
-    const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
-        .find(tab => tab.path === '/tmp/a.fake')!
-    store.setPrefs({ ...store.getPrefs(), editorExplorer: true })
-    const { container, unmount } = mountHost(claimedCtx, store, fileTab)
-    const confirm = vi.spyOn(window, 'confirm')
-    try {
-      typeAndCommit(container.querySelector('input[placeholder^="File path"]')!, '/tmp/board.drawio')
-      // The claiming type opens the file elsewhere; this tab keeps its draft,
-      // so there is nothing to confirm.
-      expect(confirm).not.toHaveBeenCalled()
-      expect(resources).toHaveLength(1)
-      expect(fileTab().path).toBe('/tmp/a.fake')
-    } finally {
-      confirm.mockRestore()
-      unmount()
-    }
-  })
-
   it('split mode: opening another file never asks about the source draft', () => {
     const { store, ctx } = setup()
     registerDirtyViewer(ctx.betterSidebar)
     ctx.betterSidebar.openTab({ type: 'editor', title: 'a.fake', path: '/tmp/a.fake', id: 'editor:/tmp/a.fake' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.fake')!
     store.setPrefs({ ...store.getPrefs(), editorExplorer: false })
     const { container, unmount } = mountHost(ctx, store, fileTab)
     const confirm = vi.spyOn(window, 'confirm')
     try {
       typeAndCommit(container.querySelector('input[placeholder^="File path"]')!, '/tmp/b.fake')
-      const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
       // Split mode opens a per-path tab; the source tab and its draft stay put.
       expect(confirm).not.toHaveBeenCalled()
       expect(fileTab().path).toBe('/tmp/a.fake')
@@ -543,58 +504,17 @@ describe('EditorHost (files window)', () => {
     }
   })
 
-  it('in-place mode: a file another native type claims opens THAT type\'s tab, not the editor (#695)', () => {
-    const { store, ctx } = setup()
-    const service = ctx.betterSidebar
-    // A host whose tab registry ranks a third-party `.drawio` canvas above
-    // this plugin's editor (a longer pattern in the same `extension` band
-    // wins), and whose native surface records the hand-off.
-    const resources: string[] = []
-    const claimedCtx = {
-      betterSidebar: service,
-      get: (name: string) => {
-        if (name === 'betterSidebar') return service
-        if (name === 'sidebarRightTabs') {
-          return { candidates: (address: string) => address.endsWith('.drawio') ? [{ kind: 'drawio' }] : [{ kind: 'editor' }] }
-        }
-        if (name === 'sidebarRight') {
-          return { openResource: (address: string) => { resources.push(address) } }
-        }
-        return undefined
-      },
-      sessions: ctx.sessions,
-    } as unknown as Context
-    store.setPrefs({ ...store.getPrefs(), editorExplorer: true })
-    service.openTab({ type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts', meta: { treeOpen: false } })
-    const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
-        .find(tab => tab.path === '/tmp/a.ts')!
-    const { container, unmount } = mountHost(claimedCtx, store, fileTab)
-    try {
-      typeAndCommit(container.querySelector('input[placeholder^="File path"]')!, '/tmp/board.drawio')
-      // The claiming type received the file's session-scoped address…
-      expect(resources).toHaveLength(1)
-      expect(resources[0]).toContain(sessionId)
-      expect(resources[0]).toContain('board.drawio')
-      // …and the editor tab was NOT switched in place (its file is unchanged).
-      expect(fileTab().path).toBe('/tmp/a.ts')
-      expect(fileTab().title).toBe('a.ts')
-    } finally {
-      unmount()
-    }
-  })
-
   it('split mode: a file tab\'s path input Enter opens a NEW per-path tab; the source tab keeps its path', () => {
     const { store, ctx } = setup()
     store.setPrefs({ ...store.getPrefs(), editorExplorer: false })
     ctx.betterSidebar.openTab({ type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.ts')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
       typeAndCommit(container.querySelector('input[placeholder^="File path"]')!, '/tmp/b.ts')
-      const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
       // home + a.ts + b.ts
       expect(tabs).toHaveLength(3)
       expect(fileTab().path).toBe('/tmp/a.ts')
@@ -632,7 +552,7 @@ describe('EditorHost (files window)', () => {
       type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts', meta: { treeOpen: true },
     })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.ts')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
@@ -704,7 +624,7 @@ describe('EditorHost (files window)', () => {
     })
     service.openTab({ type: 'editor', title: 'x.fake', path: '/tmp/x.fake', id: 'editor:/tmp/x.fake' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/x.fake')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
@@ -736,7 +656,7 @@ describe('EditorHost (files window)', () => {
     fsRead.mockResolvedValueOnce({ kind: 'text', content: '# Title\n\nneedle here\n', size: 22 })
     service.openTab({ type: 'editor', title: 'a.md', path: '/tmp/a.md', id: 'editor:/tmp/a.md' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.md')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
@@ -788,7 +708,7 @@ describe('EditorHost (files window)', () => {
     })
     service.openTab({ type: 'editor', title: 'big.fake', path: '/tmp/big.fake', id: 'editor:/tmp/big.fake' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/big.fake')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
@@ -822,7 +742,7 @@ describe('EditorHost (files window)', () => {
     fsRead.mockResolvedValueOnce({ kind: 'too-large', size, head: 'e30=', reason: 'size' })
     service.openTab({ type: 'editor', title: 'big.big', path: '/tmp/big.big', id: 'editor:/tmp/big.big' })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/big.big')!
     const { container, unmount } = mountHost(ctx, store, fileTab)
     try {
@@ -855,7 +775,7 @@ describe('EditorHost (files window)', () => {
     fsRead.mockRejectedValueOnce({ code: 'fs-directory', message: '"/tmp/src" is a directory' })
     service.openTab({ type: 'editor', title: 'src', path: 'src', id: 'editor:src' })
     const tab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(candidate => candidate.id === 'editor:src')!
     const { container, rerender, unmount } = mountHost(ctx, store, tab)
     try {
@@ -892,7 +812,7 @@ describe('EditorHost (files window)', () => {
     fsRead.mockRejectedValueOnce({ code: 'fs-directory', message: '"C:\\work\\src" is a directory' })
     service.openTab({ type: 'editor', title: 'src', path: 'src', id: 'editor:win-src' })
     const tab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(candidate => candidate.id === 'editor:win-src')!
     const { container, rerender, unmount } = mountHost(ctx, store, tab)
     try {
@@ -920,7 +840,7 @@ describe('EditorHost (files window)', () => {
       meta: { dir: true },
     }, { sessionId })
     const dirTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/work/src')!
     const { container, unmount } = mountHost(ctx, store, dirTab)
     try {
@@ -954,7 +874,7 @@ describe('EditorHost (files window)', () => {
 // 35s clock: the tree wait above budgets 20s (and reports for 5s more when it
 // expires), so the ASSERTION stays the thing that fails, not the test clock.
 describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () => {
-  /** A service whose openTab calls are recorded (surface undefined = native). */
+  /** A service whose openTab calls are recorded. */
   function spyService(store: ReturnType<typeof createSidebarStore>): {
     service: ReturnType<typeof createBetterSidebarService>
     opens: Array<{ type: string; path?: string; target?: string }>
@@ -1038,27 +958,14 @@ describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () 
   }
 
   function tabCount(store: ReturnType<typeof createSidebarStore>): number {
-    return allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs).length
+    return allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs).length
   }
 
-  it('asks the service for a side open and leaves the bottom workbench untouched', async () => {
+  it('routes a side open through the service into a fresh right-panel pane', async () => {
     const store = createSidebarStore()
     const { service, opens } = spyService(store)
     service.registerTab({ id: 'editor', title: 'Editor', dedupeKey: (tab) => tab.path, component: () => null })
     store.setSession(sessionId)
-    // A native surface is what makes the service native-hosted at all: the
-    // fake records what the service asks of the host (the real one forwards to
-    // `ctx.sidebarRight`).
-    const placed: Array<{ address: string; preferNewPane?: boolean; revealIfOpened?: boolean }> = []
-    service.setSurface({
-      openTab: () => {},
-      openResource: (input) => { placed.push({ address: input.address, ...(input.preferNewPane === undefined ? {} : { preferNewPane: input.preferNewPane }), revealIfOpened: input.revealIfOpened }) },
-      fileAddress: (sessionId, cwd, path) => `dsh-resource://file/${sessionId}${path}`,
-      close: () => undefined,
-      update: () => false,
-      activate: () => false,
-      has: () => false,
-    })
     const ctx = fakeCtx(service)
     const { container, unmount } = await mountNative(ctx, store, service)
     try {
@@ -1067,17 +974,18 @@ describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () 
       clickOpenToSide(container)
       // 1) EditorHost routed the gesture to the service with the side target…
       expect(opens).toContainEqual({ type: 'editor', path: '/tmp/a.ts', target: 'side' })
-      // 2) …and the service asked the HOST for a second pane, permitting a
-      //    duplicate resource so a split really happens.
-      expect(placed).toHaveLength(1)
-      expect(placed[0]).toMatchObject({ address: expect.stringContaining('/tmp/a.ts'), preferNewPane: true, revealIfOpened: false })
-      // 3) The bottom workbench is untouched: the open went to the host.
+      // 2) …and the service split the RIGHT panel: the file lands in a pane of
+      //    its own there, and that panel opens so the landing is in sight.
+      const right = store.getSnapshot().state!.panels.right
+      expect(right.open).toBe(true)
+      const landed = allLeaves(right.tree).filter(leaf => leaf.tabs.some(tab => tab.path === '/tmp/a.ts'))
+      expect(landed).toHaveLength(1)
+      // 3) The bottom panel is untouched.
       expect(tabCount(store)).toBe(before)
     } finally {
       unmount()
     }
   })
-
   it('a listing dropped by a refresh tick does not strand the level on "Loading…"', async () => {
     // The tick arrives while the first listing is in flight, so that answer is
     // stale and must be dropped — and the forced re-list the tick triggers is
@@ -1095,7 +1003,7 @@ describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () 
     store.setPrefs({ ...store.getPrefs(), editorExplorer: false })
     service.openTab({ type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts', meta: { treeOpen: true } })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.ts')!
     const { container, unmount } = await mountHostWithTreeWithCwd(fakeCtx(service) as unknown as Context, store, fileTab)
     try {
@@ -1129,7 +1037,7 @@ describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () 
       type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts', meta: { treeOpen: true },
     })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.ts')!
     const { container, rerender, unmount } = await mountHostWithTreeWithCwd(
       fakeCtx(service) as unknown as Context, store, fileTab, { onRender: () => { commits += 1 } },
@@ -1167,7 +1075,7 @@ describe('EditorHost native-tab context-menu actions', { timeout: 120_000 }, () 
       type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts', meta: { treeOpen: true },
     })
     const fileTab = (): SidebarTab =>
-      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === '/tmp/a.ts')!
     // The tree needs a root: the real seat hands the session cwd in scope.
     const treeCtx = ctx as unknown as { betterSidebar: unknown }

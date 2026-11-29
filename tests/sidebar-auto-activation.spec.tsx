@@ -1,11 +1,10 @@
 /**
  * Auto-activation regressions for issue #162: background activity (a new
- * subagent, a new background job) activates the Tasks page in DSH's NATIVE
- * right Sidebar — the column the two auto-open switches and the README promise
- * ("wide viewports also expand the sidebar, while narrow full-screen drawers
- * are not forced open"). The plugin's own bottom workbench is NOT that
- * surface: it serves only its own flows (its + menu, the first-expansion
- * auto-terminal), so a background activation must leave it exactly as it was.
+ * subagent, a new background job) activates the Tasks page through
+ * `ctx.betterSidebar.openTab`, which lands it in the plugin's own docked
+ * panels (the sidebar store). The lanes below pin WHAT the shell asks the
+ * service for — which session, and whether the open may take focus — plus the
+ * store-side unread mark a gated activation raises.
  *
  * The narrow half of that promise is a PARK: the host draws the native column
  * fullscreen below 768px and expands it on every open, so the activation places
@@ -13,7 +12,7 @@
  * use-host-feeds.ts `activateTasksPage`). The topology jump-back is an explicit
  * user gesture and always takes the host's expansion.
  *
- * "The current conversation" is the native surface's MOUNTED seat
+ * "The current conversation" is the host column's MOUNTED seat
  * (`ctx.sidebarRight.mounted`): the session-list snapshot never carried a
  * current-session field, so the park gate used to read a phantom one and was
  * permanently false. Background jobs are likewise no longer mirrored into that
@@ -30,12 +29,11 @@ import { setupReactAct } from './test-utils.ts'
 setupReactAct()
 
 import { Sidebar } from '../src/client/Sidebar.tsx'
-import { allLeaves, createSidebarStore, type SidebarStore, type SidebarTab } from '../src/client/state.ts'
+import { allLeaves, createSidebarStore, updatePanel, type SidebarStore, type SidebarTab } from '../src/client/state.ts'
 import { t } from '../src/client/locales.ts'
 import {
   createBetterSidebarService,
   type BetterSidebarService,
-  type SidebarSurface,
   type TabComponentProps,
 } from '../src/client/service.ts'
 import type {
@@ -72,37 +70,29 @@ function makeSessionFeed(initial: SidebarSessionList) {
 
 type SessionFeed = ReturnType<typeof makeSessionFeed>
 
-/** One recorded native-surface open. */
-interface NativeOpen {
-  sessionId: string
-  kind: string
-  params: unknown
-  revealIfOpened: boolean
+/** One recorded `service.openTab` call. */
+interface RecordedOpen {
+  sessionId: string | undefined
+  type: string
+  /** Whether the open may take focus (`seed.reveal !== false`). */
+  reveal: boolean
 }
 
-/** The native right Sidebar, replaced by a recording stand-in: the shell's
- *  opens must reach THIS surface, not the plugin's own layout. */
-interface NativeSurfaceSpy {
-  surface: SidebarSurface
-  opens: NativeOpen[]
+/** Record every `openTab` the shell asks of the service, then let it land in
+ *  the store as usual. */
+function spyOpens(service: BetterSidebarService, store: SidebarStore): RecordedOpen[] {
+  const opens: RecordedOpen[] = []
+  const real = service.openTab.bind(service)
+  service.openTab = ((seed, scope) => {
+    opens.push({
+      sessionId: scope?.sessionId ?? store.getSnapshot().sessionId,
+      type: seed.type,
+      reveal: seed.reveal !== false,
+    })
+    real(seed, scope)
+  }) as typeof service.openTab
+  return opens
 }
-
-function makeNativeSurfaceSpy(): NativeSurfaceSpy {
-  const opens: NativeOpen[] = []
-  return {
-    opens,
-    surface: {
-      openTab: input => { opens.push({ ...input }) },
-      openResource: () => {},
-      fileAddress: (sessionId, cwd, path) => `addr://${sessionId}${cwd ?? ''}${path}`,
-      close: () => undefined,
-      update: () => false,
-      activate: () => false,
-      has: () => false,
-    },
-  }
-}
-
 /** A subscribable seat observable (mirror of `ISidebarRight.mounted`). */
 function makeMountedStore(initial: string | undefined) {
   let snapshot = initial
@@ -184,7 +174,8 @@ interface MountedSidebar {
   store: SidebarStore
   service: BetterSidebarService
   feed: SessionFeed
-  surface: NativeSurfaceSpy
+  /** Every open the shell asked the service for. */
+  opens: RecordedOpen[]
   column: NativeColumnSpy
   sessionId: string
   /** The client jobs feed the auto-open trigger watches (push rosters). */
@@ -271,10 +262,9 @@ function mountSidebar(
     ...options.prefs,
   })
   store.setSession(sessionId)
-  store.reduce(state => ({ ...state, bottomOpen }))
+  store.reduce(state => updatePanel(state, 'bottom', { open: bottomOpen }))
   const service = createBetterSidebarService(store)
-  const surface = makeNativeSurfaceSpy()
-  service.setSurface(surface.surface)
+  const opens = spyOpens(service, store)
   service.registerTab({ id: 'subagent', title: 'Subagent', component: JumpHarness })
   const column = makeNativeColumnSpy(
     options.columnExpanded ?? false,
@@ -298,7 +288,7 @@ function mountSidebar(
     store,
     service,
     feed,
-    surface,
+    opens,
     column,
     sessionId,
     jobs,
@@ -399,39 +389,20 @@ function switchToChild(sidebar: MountedSidebar): void {
   })
 }
 
-/** The Tasks page landed in the native right Sidebar (the default open). */
-function expectNativeTasksOpen(sidebar: MountedSidebar, sessionId: string): void {
-  expect(sidebar.surface.opens).toEqual([{
-    sessionId,
-    kind: 'subagent',
-    params: expect.objectContaining({ title: expect.any(String) }),
-    revealIfOpened: true,
-  }])
+/** The shell asked for exactly one revealed Tasks-page open in `sessionId`. */
+function expectTasksOpen(sidebar: MountedSidebar, sessionId: string): void {
+  expect(sidebar.opens).toEqual([{ sessionId, type: 'subagent', reveal: true }])
 }
 
-/**
- * The unread dot, wherever it is drawn. The native chip lives in the HOST's
- * tree (the plugin only contributes the `sidebar.right.pane.tab.title`
- * content), so inside this shell the readable carrier is the bottom
- * workbench's own strip; `tests/native-tab-unread.spec.tsx` renders the chip
- * itself and pins that side.
- */
+/** The unread dot, as the panel's own tab strip draws it. */
 function unreadDots(sidebar: MountedSidebar): Element[] {
   return [...sidebar.container.querySelectorAll(`[aria-label="${t('tabUnread')}"]`)]
 }
 
 /** The workbench tab holding one type, or undefined when it is not open there. */
 function workbenchTab(sidebar: MountedSidebar, type: string): SidebarTab | undefined {
-  return allLeaves(sidebar.store.getSnapshot().state!.bottomSplits)
+  return allLeaves(sidebar.store.getSnapshot().state!.panels.bottom.tree)
     .flatMap(leaf => leaf.tabs).find(tab => tab.type === type)
-}
-
-/** The plugin's own bottom workbench kept its own state and gained no tab. */
-function expectWorkbenchUntouched(sidebar: MountedSidebar, open = false): void {
-  const state = sidebar.store.getSnapshot().state!
-  expect(state.bottomOpen).toBe(open)
-  expect(allLeaves(state.bottomSplits).flatMap(leaf => leaf.tabs)
-    .filter(tab => tab.type === 'subagent')).toHaveLength(0)
 }
 
 beforeEach(() => {
@@ -455,14 +426,13 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     { source: 'job', width: 390 },
     { source: 'subagent', width: 1024 },
     { source: 'job', width: 1024 },
-  ] as const)('$source activation at $width px activates the Tasks page in the native Sidebar', async ({ source, width }) => {
+  ] as const)('$source activation at $width px activates the Tasks page', async ({ source, width }) => {
     // The NARROW rows disarm the mobile adaptation on purpose: this lane pins
     // the activate-and-park promise, while the suppression the mobile switch
     // adds on narrow viewports has its own test below.
     const sidebar = mountSidebar(width, false, { prefs: { mobileNoAutoOpen: false } })
     await publishActivity(sidebar, source)
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
-    expectWorkbenchUntouched(sidebar)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     // Parking is the narrow-viewport half of the same promise.
     expect(sidebar.column.toggles).toBe(width < 768 ? 1 : 0)
   })
@@ -480,7 +450,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
       prefs: { mobileNoAutoOpen: false },
     })
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     expect(sidebar.column.toggles).toBe(0)
   })
 
@@ -497,12 +467,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
       // the focus op (`revealIfOpened: false` is exactly the host's "place it,
       // do not focus it"): that pair is what the takeover gate used to buy by
       // returning early, at the price of losing the page.
-      expect(sidebar.surface.opens).toEqual([{
-        sessionId: sidebar.sessionId,
-        kind: 'subagent',
-        params: expect.objectContaining({ title: expect.any(String) }),
-        revealIfOpened: false,
-      }])
+      expect(sidebar.opens).toEqual([{ sessionId: sidebar.sessionId, type: 'subagent', reveal: false }])
       // No park either: the column stays as the reader left it.
       expect(sidebar.column.toggles).toBe(0)
       // …and the page is announced instead of silently created. (The two
@@ -552,14 +517,14 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     // column over has shown the reader the page already.
     const sidebar = mountSidebar(1024, false, { columnExpanded: false, activeKind: 'editor' })
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     expect(sidebar.store.getSnapshot().state!.unread).toEqual([])
   })
 
   it('a WIDE column already showing the Tasks page is still re-focused in place', async () => {
     const sidebar = mountSidebar(1024, false, { columnExpanded: true, activeKind: 'subagent' })
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     expect(sidebar.column.toggles).toBe(0)
   })
 
@@ -568,7 +533,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     // the switches keep their promise there (the host expands it on open).
     const sidebar = mountSidebar(1024, false, { activeKind: 'editor' })
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
   })
 
   it('a host without the active-tab face keeps the plain activation', async () => {
@@ -576,7 +541,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     // Nothing to compare against is not "the reader is elsewhere".
     delete (sidebar.column.face as { active?: unknown }).active
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
   })
 
   it('the topology jump-back still takes over a column the reader is using', () => {
@@ -589,8 +554,9 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
         { sessionId: sidebar.sessionId },
       )
     })
+    sidebar.opens.length = 0
     switchToChild(sidebar)
-    expectNativeTasksOpen(sidebar, 'child')
+    expectTasksOpen(sidebar, 'child')
     expect(sidebar.column.toggles).toBe(0)
   })
 
@@ -607,7 +573,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
       startedAt: Date.now() - 5_000,
     }])
     await flushFeeds()
-    expect(sidebar.surface.opens).toEqual([])
+    expect(sidebar.opens).toEqual([])
     // A second, genuinely new job id is what surfaces the Tasks page.
     sidebar.jobs.publish(sidebar.sessionId, [
       {
@@ -620,7 +586,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
       { id: 'bash-1', kind: 'bash', label: 'sleep 30', status: 'running', startedAt: Date.now() + 1 },
     ])
     await flushFeeds()
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
   })
 
   it('a session switch re-arms the job baseline instead of firing on the new session\'s jobs', async () => {
@@ -632,7 +598,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     await flushFeeds()
     // The child's pre-existing job belongs to the NEW baseline, not to "new
     // work in the session I am looking at" (the baseline resets on session).
-    expect(sidebar.surface.opens).toEqual([])
+    expect(sidebar.opens).toEqual([])
   })
 
   it('reads the viewport when the debounced activation fires, not when it arms', () => {
@@ -640,7 +606,7 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     publishSubagent(sidebar)
     setViewport(390)
     flushSubagentDebounce()
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     expect(sidebar.column.toggles).toBe(1)
   })
 
@@ -649,33 +615,27 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
     // the whole screen, so neither kind of background work may take it over.
     const subagents = mountSidebar(390)
     await publishActivity(subagents, 'subagent')
-    expect(subagents.surface.opens).toEqual([])
+    expect(subagents.opens).toEqual([])
     await publishActivity(subagents, 'job')
-    expect(subagents.surface.opens).toEqual([])
+    expect(subagents.opens).toEqual([])
 
     // Turning the switch off restores the old narrow behaviour: activate, then
     // park the fullscreen column (the existing narrow promise).
     const jobs = mountSidebar(390)
     jobs.store.setPrefs({ ...jobs.store.getPrefs(), mobileNoAutoOpen: false })
     await publishActivity(jobs, 'job')
-    expectNativeTasksOpen(jobs, jobs.sessionId)
+    expectTasksOpen(jobs, jobs.sessionId)
     expect(jobs.column.toggles).toBe(1)
   })
 
   it('the mobile switch never touches a WIDE viewport', async () => {
     const sidebar = mountSidebar(1024)
     await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
+    expectTasksOpen(sidebar, sidebar.sessionId)
     // Nothing was parked (there is no fullscreen column to park).
     expect(sidebar.column.toggles).toBe(0)
   })
 
-  it('leaves an already-open bottom workbench open and untouched', async () => {
-    const sidebar = mountSidebar(1024, true)
-    await publishActivity(sidebar, 'subagent')
-    expectNativeTasksOpen(sidebar, sidebar.sessionId)
-    expectWorkbenchUntouched(sidebar, true)
-  })
 
   it('the topology jump-back opens the Tasks page for the child session and never parks it', () => {
     const sidebar = mountSidebar(390)
@@ -687,9 +647,10 @@ describe('Sidebar background-activity auto-activation (#162)', () => {
         { sessionId: sidebar.sessionId },
       )
     })
-    expect(sidebar.store.getSnapshot().state!.bottomOpen).toBe(true)
+    expect(sidebar.store.getSnapshot().state!.panels.bottom.open).toBe(true)
+    sidebar.opens.length = 0
     switchToChild(sidebar)
-    expectNativeTasksOpen(sidebar, 'child')
+    expectTasksOpen(sidebar, 'child')
     expect(sidebar.column.toggles).toBe(0)
   })
 })

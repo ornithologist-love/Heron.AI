@@ -82,7 +82,7 @@ function harness(): Harness {
     store,
     tabOf: (path, line): SidebarTab => {
       ctx.betterSidebar.openTab({ type: 'editor', title: path.split('/').pop()!, path, id: `editor:${path}` })
-      const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(item => item.path === path)!
       return line === undefined ? tab : { ...tab, line }
     },
@@ -224,7 +224,7 @@ describe('a spent line must not ride along to the next file', () => {
       // The real retarget path (`EditorHost.openFile` merged mode / a rename),
       // then the tab the store actually holds after it.
       ctx.betterSidebar.updateTab(tab.id, { path: '/tmp/b.md', title: 'b.md' }, SESSION)
-      const retargeted = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      const retargeted = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(item => item.id === tab.id)!
       expect(retargeted.line).toBeUndefined()
 

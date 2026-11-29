@@ -174,7 +174,7 @@ function harness(sessionId: string): Harness {
     store,
     tabOf: (path: string): SidebarTab => {
       ctx.betterSidebar.openTab({ type: 'editor', title: path.split('/').pop()!, path, id: `editor:${path}` })
-      return allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+      return allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
         .find(tab => tab.path === path)!
     },
   }
@@ -582,7 +582,7 @@ describe('editor preview auto-refresh (#855)', () => {
     } as unknown as Context
     const view = mount(ctx, sessionId, (() => {
       ctx.betterSidebar.openTab({ type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts' })
-      return allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)[0]!
+      return allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)[0]!
     })())
     try {
       await settle()

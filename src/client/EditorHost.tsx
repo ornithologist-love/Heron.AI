@@ -36,7 +36,7 @@ import { clearDraftBackup } from './editor-draft-backup.ts'
 import { clearEditorDirty, isEditorDirty, setEditorDirty } from './editor-dirty.ts'
 import { baseName } from './FileTree.tsx'
 import { createFrameBatcher } from './frame-batcher.ts'
-import { openClaimedNativeFile, openSidebarFile } from './sidebar-file.ts'
+import { openSidebarFile } from './sidebar-file.ts'
 import { openWithSshActive, openWithUrl, parseOpenWithConfig, resolveOpenWithTargets } from './open-with.ts'
 import { fileOpKey, useFileOpStream } from './ops-stream.ts'
 import { updatePluginSettings } from './plugin-settings.ts'
@@ -48,7 +48,7 @@ import { relativeTo } from './paths.ts'
 import { resolveNativeSidebarPath, resolveSidebarPath } from './paths.ts'
 import { clearRetargetedPath, closePathTabs, consumeRetargetedPath, pathTabKey, retargetPathTabs } from './tree-mutations.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerDescriptor, TabActionDescriptor } from './service.ts'
-import { firstLeaf, insertLeafAt, leafWithTab, mintTabId, type SidebarStore, type SidebarTab } from './state.ts'
+import { DEFAULT_PANEL_SIDE, mintTabId, openTabBeside, stateLeafWithTab, type SidebarStore, type SidebarTab } from './state.ts'
 import css from './sidebar.module.css'
 
 /**
@@ -338,9 +338,6 @@ export function EditorHost(props: {
    */
   const openFile = (absolute: string): void => {
     if (inPlace) {
-      // A native tab type claims the file: it opens elsewhere and THIS editor
-      // keeps its draft, so there is nothing to confirm.
-      if (openClaimedNativeFile(ctx, scope.sessionId, scope.cwd, absolute)) return
       // An in-place switch remounts the viewer, and the draft lives only in
       // that instance — ask before dropping it, reading the same dirty
       // registry the tab close uses. Re-opening the current path is not a
@@ -367,27 +364,18 @@ export function EditorHost(props: {
    * `'editor:' + path` convention would clash with the id safety net on a
    * second side-open of the same file) in a rightward split of THIS pane.
    *
-   * Native right-Sidebar tabs do NOT live in `bottomSplits`, so the bottom
-   * branch would fall through to `firstLeaf` — a pane the user has not
-   * expanded, i.e. "nothing happened". Those tabs instead ask the host for a
-   * second pane through the service (`target: 'side'` → the host's
-   * `preferNewPane`), which is the same gesture in the surface the user is
-   * actually looking at.
+   * A tab that lives outside the plugin's panels (a native right-Sidebar
+   * tab) has no pane here to split, so it asks the host for a second pane
+   * through the service (`target: 'side'` → the host's `preferNewPane`),
+   * which is the same gesture in the surface the user is actually looking at.
    */
   const openFileSide = (absolute: string): void => {
-    // `store.tabOpen` answers from THIS session's own state map — the bottom
-    // workbench's splits. A natively-hosted tab (right Sidebar) is absent
-    // from them even while it is on screen.
     if (service !== undefined && !store.tabOpen(scope.sessionId, tab.id)) {
-      // The seed names the editor type, but the native branch of openTab
-      // turns an editor PATH seed into a resource address and lets the HOST's
-      // tab registry decide the claiming type (#695) — a third-party type
-      // with a more specific pattern receives this side gesture too.
       service.openTab({ type: 'editor', path: absolute, target: 'side' }, scope)
       return
     }
     store.reduce((state) => {
-      const pane = leafWithTab(state.bottomSplits, tab.id) ?? firstLeaf(state.bottomSplits)
+      const loc = stateLeafWithTab(state, tab.id)
       const fresh: SidebarTab = {
         id: mintTabId(),
         type: 'editor',
@@ -395,8 +383,7 @@ export function EditorHost(props: {
         path: absolute,
         meta: { treeOpen: false },
       }
-      const { node, leafId } = insertLeafAt(state.bottomSplits, pane.id, 'row', fresh, false)
-      return { ...state, bottomSplits: node, activePane: leafId }
+      return openTabBeside(state, loc?.side ?? DEFAULT_PANEL_SIDE, fresh, 'row', loc?.leaf.id)
     })
   }
 

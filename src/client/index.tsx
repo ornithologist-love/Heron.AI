@@ -18,12 +18,8 @@ import { revalidateChunksOnReactivate, setChunkModuleSystem } from './chunk-load
 import { registerBuiltins } from './builtins/index.ts'
 import { Sidebar } from './Sidebar.tsx'
 import { RenderBoundary } from './RenderBoundary.tsx'
-import { createNativeTabRecords } from './native/tab-adapter.tsx'
-import { registerNativeSurface } from './native/index.ts'
-import { createNativeGuideCatalog } from './native/guide-catalog.ts'
-import { registerBottomToggle } from './sidebar/bottom-toggle.tsx'
+import { registerPanelToggles } from './sidebar/panel-toggles.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './context-diagnostics-ui.tsx'
-import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImeGuard } from './ime-guard.ts'
 import { registerQuoteSource } from './selection-quote.ts'
@@ -177,45 +173,11 @@ export function apply(ctx: Context): void {
   ctx.provide('betterSidebar', service)
   ctx.effect(() => () => { disposeSidechatSurfaces(service) }, 'dsh-better-sidebar: sidechat surface adapters')
   ctx.effect(() => registerChatMarkdownMentions(ctx), 'dsh-better-sidebar: chat Markdown mentions')
-  // The native right-Sidebar surface: the plugin's content is registered as
-  // DSH tab types (one per descriptor) and every open routes there, so the
-  // right column belongs to the host and only the bottom workbench stays
-  // plugin-owned. Both halves live for this fiber's lifetime.
-  const nativeRecords = createNativeTabRecords()
-  // One live catalog of host guide cards, shared by the start-page takeover
-  // and the settings inventory. It subscribes to the host tab registry and is
-  // released with this activation.
-  const nativeGuide = createNativeGuideCatalog(ctx)
-  ctx.effect(() => () => { nativeGuide.dispose() }, 'dsh-better-sidebar: native guide catalog')
-  const nativeSurface = createNativeSurface(ctx, nativeRecords, (tab, sessionId) => {
-    service.getTab(tab.type)?.onClose?.(tab, { sessionId })
-  })
-  service.setSurface(nativeSurface)
-  // The optional dsh-context diagnostics: ONE controller per activation. It
-  // re-proves the optional runtime faces itself, so the plugin needs no new
-  // inject entry; it is threaded explicitly into the three consumers (the two
-  // host slots by closure, the plugin's own React tree through the provider,
-  // and the native tab bodies through the native surface's deps). On a
-  // deployment without dsh-context it reports `available: false` and every
-  // entry point stays absent.
   const diagnostics = createContextDiagnosticsHost(ctx)
+  // The panel expand/collapse buttons (one per side) in DSH's session header.
   ctx.effect(
-    () => registerNativeSurface({
-      ctx, store: sidebarStore, service, records: nativeRecords, diagnostics,
-      guideCatalog: nativeGuide.catalog,
-      reportFailure: (phase, error) => { fail(`native ${phase}`, error) },
-    }),
-    'dsh-better-sidebar: native right-Sidebar registrations',
-  )
-  // The bottom workbench's expand/collapse button in DSH's session header
-  // (the header's corner seat belongs to the native sidebar's own control).
-  ctx.effect(
-    () => registerBottomToggle(ctx, sidebarStore),
-    'dsh-better-sidebar: bottom-workbench toggle',
-  )
-  ctx.effect(
-    () => () => { nativeSurface.dispose(); service.setSurface(undefined) },
-    'dsh-better-sidebar: native right-Sidebar surface',
+    () => registerPanelToggles(ctx, sidebarStore),
+    'dsh-better-sidebar: panel toggles',
   )
   ctx.effect(
     () => registerContextDiagnosticsUI(ctx, diagnostics),
@@ -515,7 +477,7 @@ export function apply(ctx: Context): void {
       id: 'better-sidebar',
       order: 100,
       label: () => t('settingsNav'),
-      inject: () => ({ store: sidebarStore, service, guideCatalog: nativeGuide.catalog }),
+      inject: () => ({ store: sidebarStore, service }),
     }, SideCardSection))
   } catch (error) {
     fail('load', error)

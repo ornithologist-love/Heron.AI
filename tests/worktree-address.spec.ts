@@ -21,11 +21,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addressBaseOf, resolveAddressPath } from '../src/client/address-base.ts'
-import { fileParamsOf } from '../src/client/native/index.ts'
-import { createNativeSurface } from '../src/client/native/surface.ts'
 import { resolveSidebarPath } from '../src/client/paths.ts'
 import { fileAddressFor, parseFileAddress } from '../src/client/resource-address.ts'
-import { openClaimedNativeFile, openSidebarFile } from '../src/client/sidebar-file.ts'
+import { openSidebarFile } from '../src/client/sidebar-file.ts'
 import type { Context } from '../src/context-types.ts'
 
 const IDENTITY = {
@@ -109,16 +107,6 @@ function makeCtx(cwd: string, claiming = false): Harness {
   return { ctx: ctx as unknown as Context, opened, resources }
 }
 
-/**
- * The native tab record a file address renders as. Typed through the seed
- * function's own parameter so this spec needs no un-exported host type.
- */
-function infoOf(address: string): Parameters<typeof fileParamsOf>[0] {
-  return {
-    tab: { id: 'tab1', kind: 'editor', title: 'a.ts', contentId: address, navigation: { params: {} } },
-  } as unknown as Parameters<typeof fileParamsOf>[0]
-}
-
 describe('address base (worktree sessions)', () => {
   it('addressBaseOf answers the stored session cwd, or nothing it does not know', () => {
     const { ctx } = makeCtx('/repo')
@@ -128,109 +116,48 @@ describe('address base (worktree sessions)', () => {
     expect(addressBaseOf({} as never, 's1')).toBeUndefined()
   })
 
-  it('seeds an absolute path for an address whose base is the header cwd (#947)', () => {
+  it('resolves an address whose base is the header cwd into an absolute path (#947)', () => {
     const fixture = makeFixture()
     try {
       const absolute = join(fixture.worktree, 'src', 'a.ts')
-      // Exactly what the host builds for a chat link that names the worktree
-      // file by its absolute path: the header cwd prefix is stripped and the
-      // address carries a path relative to THAT base.
       const address = `dsh-resource://file/session/s1/frontend/.worktrees/wt/src/a.ts`
       expect(fileAddressFor('s1', fixture.repo, absolute)).toBe(address)
-      expect(parseFileAddress(address)!.path).toBe('frontend/.worktrees/wt/src/a.ts')
+      const parsed = parseFileAddress(address)!
+      expect(parsed.path).toBe('frontend/.worktrees/wt/src/a.ts')
 
-      const seeded = fileParamsOf(infoOf(address), fixture.repo)
-      expect(seeded).toEqual({ path: absolute })
-      const seededPath = seeded?.path as string
-      // The seed is absolute, so the tab body's worktree root cannot re-base
-      // it — this is the whole fix.
+      const seededPath = resolveAddressPath(fixture.repo, parsed.path)
+      expect(seededPath).toBe(absolute)
       expect(resolveSidebarPath(fixture.worktree, seededPath)).toBe(absolute)
       expect(existsSync(seededPath)).toBe(true)
-      // What the plugin used to do with the bare relative path: join it onto
-      // the worktree root again and miss.
       expect(existsSync(join(fixture.worktree, 'frontend', '.worktrees', 'wt', 'src', 'a.ts'))).toBe(false)
     } finally {
       fixture.cleanup()
     }
   })
 
-  it('keeps the address-relative spelling when no base is known (no session context)', () => {
-    const address = 'dsh-resource://file/session/s1/frontend/.worktrees/wt/src/a.ts?x=1'
-    expect(fileParamsOf(infoOf(address))?.path).toBe('frontend/.worktrees/wt/src/a.ts')
-    // The `path:line` spec still splits off the resolved path (#826).
-    expect(fileParamsOf(infoOf('dsh-resource://file/session/s1/src/a.ts:42'), '/repo'))
-      .toEqual({ path: '/repo/src/a.ts', title: 'a.ts', line: 42 })
-  })
-
   it('spells the resolved path in the base separator style (one spelling per file)', () => {
-    // The address grammar is `/`-separated on EVERY platform, so joining it
-    // onto a Windows base must not leave `C:\repo\src/a.ts`: the file tree and
-    // every `join`-based producer spell the same file `C:\repo\src\a.ts`, and
-    // two spellings of one file are two tab identities (the editor's id and
-    // dedupeKey are path-derived). CI caught exactly this on the Windows lane.
-    expect(fileParamsOf(infoOf('dsh-resource://file/session/s1/src/a.ts'), 'C:\\repo'))
-      .toEqual({ path: 'C:\\repo\\src\\a.ts' })
-    expect(fileParamsOf(infoOf('dsh-resource://file/session/s1/src/a.ts'), '/repo'))
-      .toEqual({ path: '/repo/src/a.ts' })
-    // Relative intent resolves through the same rule; POSIX keeps the path
-    // verbatim, because there `\` is a legal file-name character, not a
-    // separator (`resolveSidebarPath` never folds on POSIX either).
+    expect(resolveAddressPath('C:\\repo', 'src/a.ts')).toBe('C:\\repo\\src\\a.ts')
+    expect(resolveAddressPath('/repo', 'src/a.ts')).toBe('/repo/src/a.ts')
     expect(resolveAddressPath('C:\\repo', 'src\\a.ts')).toBe('C:\\repo\\src\\a.ts')
     expect(resolveAddressPath('/repo', 'src/a.ts')).toBe('/repo/src/a.ts')
     expect(resolveAddressPath('/repo', 'a\\b.ts')).toBe('/repo/a\\b.ts')
   })
 
   it('keeps a UNC prefix when folding separators (Windows + WSL workspace)', () => {
-    // A UNC root is ONE path root, not a separator run: folding its `\\` into
-    // `\` left a drive-root-relative path, which the host then re-anchored on
-    // its process drive with `path.resolve()` (`C:\wsl.localhost\...`), so
-    // every file opened from a `\\wsl.localhost\<distro>\...` workspace failed
-    // with ENOENT. The prefix must survive, only the body is re-spelled.
     const root = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo'
     const file = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo\\src\\a.ts'
     expect(resolveAddressPath(root, file)).toBe(file)
     expect(resolveAddressPath(root, 'src/a.ts')).toBe(file)
-    // A forward-slash UNC spelling folds to the base style, prefix intact.
     expect(resolveAddressPath(root, '//wsl.localhost/Ubuntu/home/me/repo/src/a.ts')).toBe(file)
-  })
-
-  it('builds every plugin address on the session base, never on the caller root', () => {
-    const fixture = makeFixture()
-    try {
-      const absolute = join(fixture.worktree, 'src', 'a.ts')
-      const expected = fileAddressFor('s1', fixture.repo, absolute)
-      const harness = makeCtx(fixture.repo, true)
-
-      // `openSidebarFile` hands the claiming type the address …
-      openSidebarFile(harness.ctx, 's1', absolute, { cwd: fixture.worktree })
-      expect(harness.resources).toEqual([expected])
-      // … and the seed its body derives from that address is the real file.
-      expect(fileParamsOf(infoOf(harness.resources[0]!), fixture.repo)?.path).toBe(absolute)
-
-      // A caller passing the worktree root (what `service.openTab` does after
-      // #802) must not move the base: the same file keeps ONE address.
-      expect(openClaimedNativeFile(harness.ctx, 's1', fixture.worktree, absolute)).toBe(true)
-      expect(harness.resources[1]).toBe(expected)
-
-      // The surface's own address builder follows the same rule.
-      const surface = createNativeSurface(harness.ctx, {} as never)
-      expect(surface.fileAddress('s1', fixture.worktree, absolute)).toBe(expected)
-      expect(surface.fileAddress('s1', undefined, absolute)).toBe(expected)
-    } finally {
-      fixture.cleanup()
-    }
   })
 
   it('resolves a relative path against the live root, and the stored cwd only as a fallback (#950)', () => {
     const fixture = makeFixture()
     try {
-      // The tree, the routes and the editor's path input all use the live
-      // worktree root, so a relative open from a plugin surface must too.
       const live = makeCtx(fixture.repo)
       openSidebarFile(live.ctx, 's1', 'src/a.ts', { cwd: fixture.worktree })
       expect(live.opened[0]!.path).toBe(join(fixture.worktree, 'src', 'a.ts'))
 
-      // Without a caller root the stored cwd remains the documented fallback.
       const fallback = makeCtx(fixture.repo)
       openSidebarFile(fallback.ctx, 's1', 'src/a.ts')
       expect(fallback.opened[0]!.path).toBe(join(fixture.repo, 'src', 'a.ts'))

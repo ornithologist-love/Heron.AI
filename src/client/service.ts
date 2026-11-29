@@ -22,9 +22,11 @@
 import type { ReactNode } from 'react'
 import type { Context } from '../context-types.ts'
 import {
-  activateTab as activateTabReducer, allLeaves, closeTab as closeTabReducer,
-  leafWithTab, openTabInBottomPane, patchTab, tabOpenIn,
-  type SidebarSnapshot, type SidebarState, type SidebarStore, type SidebarTab, type TabType,
+  activateTab as activateTabReducer, allStateLeaves, closeTab as closeTabReducer,
+  activeSide, containerOfPane, openTabBeside, openTabInFloat, openTabInPanel, patchTab,
+  stateLeafWithTab, tabOpenIn, updatePanel,
+  BOTTOM_ONLY_SIDE, DEFAULT_PANEL_SIDE, SIDE_OPEN_SIDE,
+  type PanelSide, type SidebarSnapshot, type SidebarState, type SidebarStore, type SidebarTab, type TabType,
 } from './state.ts'
 import { baseName, extOf } from './paths.ts'
 import { hostRouteUrl as resolveHostRoute } from './host-route-url.ts'
@@ -647,8 +649,7 @@ export interface OpenTabSeed {
    * the editor applies once (leaving preview, which renders no source lines)
    * and the record forgets it right after.
    *
-   * It is applied on a CREATE and on a native re-navigation; a store-branch
-   * FOCUS of an already-open tab (a host with no native surface) keeps the tab
+   * It is applied on a CREATE; a FOCUS of an already-open tab keeps the tab
    * as it is — the same limitation the `diff` seed has.
    */
   line?: SidebarTab['line']
@@ -659,122 +660,25 @@ export interface OpenTabSeed {
   /** JSON-serializable custom state carried on the minted tab (persisted across reloads; v0.12.0+). */
   meta?: unknown
   /**
-   * Where the open lands. `'right'` (the default) is DSH's right Sidebar —
-   * the plugin's content is registered there as native tab types; `'bottom'`
-   * is the plugin's own bottom workbench. Only the plugin's own flows pass
-   * `'bottom'` (the bottom panel's + menu, the auto-terminal). A descriptor
-   * declaring `bottomOnly` is forced there whatever this says: it has no
-   * native tab type to land in.
+   * Where the open lands: a docked panel side (`'left' | 'right' | 'top' |
+   * 'bottom'`, v0.27+ for left / top), or `'side'`. Omitted, the open lands in
+   * the panel of the pane the user last focused (else the bottom panel). A
+   * descriptor declaring `bottomOnly` is forced into the bottom panel
+   * whatever this says.
    *
-   * `'side'` also means the right Sidebar, but it lands in a SECOND pane
-   * there (`preferNewPane`, the host's own split): that is the "open to the
-   * side" action, which must not fall back to the bottom workbench a native
-   * tab never lives in. A path-less editor seed is the file explorer page, so
-   * `'side'` only changes where a path seed lands.
+   * `'side'` is the "open to the side" action: the tab lands in a SECOND,
+   * freshly split pane of the right panel. A path-less editor seed is the file
+   * explorer page, so `'side'` only changes where a path seed lands.
    */
-  target?: 'right' | 'bottom' | 'side'
+  target?: PanelSide | 'side'
   /**
-   * Whether the open may FOCUS what it opens (`target: 'right'` only; the
-   * bottom workbench already lands everything in its own pane). Defaults to
+   * Whether the open may FOCUS what it opens (default true). Defaults to
    * true — every consumer-facing open means "show me this". A background
    * activation passes `false` so the reader's page survives: the host places
    * the tab without the focus op, and the caller raises the unread dot in its
    * place (see `src/client/sidebar/use-host-feeds.ts`).
    */
   reveal?: boolean
-}
-
-/**
- * The plugin-side seed a native right-Sidebar tab carries in its navigation
- * params (the native surface passes them back on every navigation).
- */
-export interface NativeTabParams {
-  /** Overrides the descriptor's title for this instance. */
-  title?: string
-  /** A file path (the editor window's content seed; component kinds carry their own). */
-  path?: string
-  /** A URL the tab navigates to on mount (the browser tab's seed). */
-  url?: string
-  /** A diff reference (the diff tab's content seed). */
-  diff?: SidebarTab['diff']
-  /** JSON-serializable custom state carried on the synthetic record. */
-  meta?: unknown
-}
-
-/**
- * One native tab that carries a file path, as {@link SidebarSurface.pathTabs}
- * reports it. The right column's records live in the native adapter and are
- * invisible to the store, so this is the only handle on its open files.
- */
-export interface NativePathTab {
-  /** The SEAT session the tab is drawn in (native tab ids restart per session,
-   *  so this is what tells two same-numbered tabs apart). */
-  sessionId: string
-  /** The session the tab's CONTENT belongs to — the `scope.sessionId` its
-   *  editor runs with. */
-  scopeSessionId: string
-  /** That session's workspace root, for resolving `path` when the address
-   *  stored it workspace-relative (a chat link does). */
-  cwd: string | undefined
-  /** The native tab id. */
-  id: string
-  /** The path the tab is bound to — a file path, or a browser tab's address
-   *  (a url seed is stored on the same field). */
-  path: string
-  /** The chip's current title. The rename reconciliation reads it to tell a
-   *  title the tree DERIVED from the file name (the basename it wrote on open)
-   *  from one its author chose — a model-driven open names its own title, and
-   *  that is not the tree's to rewrite. */
-  title: string
-}
-
-/**
- * The plugin's write face over DSH's native right Sidebar.
- *
- * Installed by the client half ({@link ./native/surface.ts}) so the service —
- * and therefore every consumer of `ctx.betterSidebar` — keeps speaking the
- * plugin's own vocabulary while the content lands natively. Without it the
- * service writes into the plugin's own layout (the pre-0.1.5 behavior, which
- * the bottom workbench still uses).
- * @internal Not part of the consumer contract.
- */
-export interface SidebarSurface {
-  /** Open a page type in one session's native surface. */
-  openTab(input: { sessionId: string; kind: string; params: NativeTabParams; revealIfOpened: boolean; preferNewPane?: boolean; reveal?: boolean; reuseTab?: () => boolean; matchTab?: (tab: SidebarTab) => boolean }): void
-  /** Find a bound occurrence across live and saved native layouts. */
-  findTab?(sessionId: string, kind: string, match: (tab: SidebarTab) => boolean): string | undefined
-  /** Open a resource address in one session's native surface. */
-  openResource(input: { sessionId: string; address: string; line?: number; revealIfOpened: boolean; preferNewPane?: boolean }): void
-  /** The file address of one path (the native surface owns the grammar). */
-  fileAddress(sessionId: string, cwd: string | undefined, path: string): string
-  /**
-   * The plugin tab type one native tab id belongs to, or undefined when this
-   * session has no such tab. Used to clear the unread dot when an activation
-   * lands on the native surface — the service cannot see the native records
-   * itself, and a tab id is not a type.
-   */
-  tabTypeOf?(sessionId: string, tabId: string): string | undefined
-  /**
-   * Every native tab bound to a path. The file tree's rename/delete
-   * reconciliation walks BOTH tab spaces — the bottom workbench's splits come
-   * from the store, and the right column exists only here. A surface that
-   * cannot enumerate them omits this.
-   */
-  pathTabs?(): NativePathTab[]
-  /** Close one native tab; the closed record's type/title/meta, or undefined when the id is not native. */
-  close(sessionId: string, tabId: string): { type: string; title: string; meta?: unknown } | undefined
-  /**
-   * Patch a native tab's plugin-side record; false when it is not native.
-   * `sessionId` (optional) names the seat session the tab lives in: native tab
-   * ids restart per session and several sessions' tabs are alive at once
-   * (`keepMounted`), so a caller that knows its session should pass it.
-   * Omitted, the id resolves against the mounted seat.
-   */
-  update(tabId: string, patch: { title?: string; path?: string; meta?: unknown }, sessionId?: string): boolean
-  /** Focus a native tab through the host controller; false when it is not native (same `sessionId` rule as `update`). */
-  activate(tabId: string, sessionId?: string): boolean
-  /** Whether a tab id belongs to the native surface (same `sessionId` rule as `update`). */
-  has(tabId: string, sessionId?: string): boolean
 }
 
 /**
@@ -884,10 +788,9 @@ export interface BetterSidebarService {
    * without switching the UI's active session; when absent the open lands
    * in the currently active session (the pre-0.12 behavior).
    *
-   * Every open lands in the bottom workbench and expands it (the workbench
-   * is the plugin's only own surface; the right column is DSH's native
-   * Sidebar). An open carrying a `path` or `url` goes through the native
-   * surface instead, which never touches this state.
+   * Every open lands in one of the plugin's own docked panels (the `target`
+   * side, else the panel of the last-focused pane, else the bottom panel)
+   * and opens that panel unless `reveal: false`.
    *
    * Note: `available` gates the + menu's disabled state only — it does NOT
    * refuse `openTab` (only the settings disable switch does).
@@ -928,10 +831,10 @@ export interface BetterSidebarService {
   subscribeState(listener: () => void): () => void
   /**
    * Update the display fields of one open tab (title / path / meta) without
-   * re-opening it; a missing tab id is a no-op. `sessionId` names the seat
-   * session the tab lives in — native ids restart per session and several
-   * sessions' tabs stay mounted at once, so a component that knows its scope
-   * should pass it; omitted, a native id resolves against the mounted seat.
+   * re-opening it; a missing tab id is a no-op. `sessionId` names the
+   * session the tab lives in — tab ids are only unique within one session's
+   * layout, so a component that knows its scope should pass it; omitted, the
+   * id resolves against the session on screen.
    * A **path change is a new open**: the transient landing line a reference
    * carried (#826) is dropped with it, because that line belongs to the
    * navigation that delivered the file — an in-place switch or a rename that
@@ -977,22 +880,10 @@ export interface BetterSidebarService {
    *
    * The mark itself is raised by the plugin's own background activation; this
    * is the retirement half a carrier that renders a marked tab needs. The
-   * bottom workbench retires its marks through {@link activateTab} instead
-   * (a click there IS an activation), so the native chip is the caller.
+   * plugin's own panels retire their marks through {@link activateTab}
+   * instead (a click there IS an activation).
    */
   clearUnread(type: TabType, sessionId: string): void
-  /**
-   * Install (or clear) the native right-Sidebar write face.
-   * @internal Called once by the client half; not part of the consumer API.
-   */
-  setSurface(surface: SidebarSurface | undefined): void
-  /**
-   * Every native tab bound to a path (empty when no native surface is
-   * installed).
-   * @internal The file tree's rename/delete reconciliation; not part of the
-   * consumer API.
-   */
-  nativePathTabs(): NativePathTab[]
 }
 
 /** The file name of a path (both separators). */
@@ -1118,8 +1009,6 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
   const fileActions = new Map<string, FileActionDescriptor>()
   const tabActions = new Map<string, TabActionDescriptor>()
   const listeners = new Set<() => void>()
-  /** The native right-Sidebar write face, installed by the client half. */
-  let surface: SidebarSurface | undefined
 
   const notify = (): void => {
     for (const fn of [...listeners]) fn()
@@ -1374,135 +1263,30 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     const targetSessionId = scope?.sessionId ?? store.getSnapshot().sessionId
     if (targetSessionId === undefined) return
     const callbackScope: SessionScope = scope ?? { sessionId: targetSessionId }
-    // Re-evaluate this at placement too: a queued native open may acquire a
-    // bottom owner while its session is off screen.
-    const reuseBottom = (match: (tab: SidebarTab) => boolean): boolean => {
+    // Focus an already-open tab of the target session that `match` claims
+    // (any panel); false when none is open. A background open
+    // (`reveal: false`) claims the match without moving focus.
+    const reuseOpen = (match: (tab: SidebarTab) => boolean): boolean => {
       const state = store.getSessionState(targetSessionId)
-      const bottom = state === undefined ? undefined : allLeaves(state.bottomSplits).flatMap(leaf => leaf.tabs).find(match)
+      const bottom = state === undefined ? undefined : allStateLeaves(state).flatMap(leaf => leaf.tabs).find(match)
       if (bottom === undefined) return false
       if (seed.reveal !== false) {
-        reduceInSession(targetSessionId, state => ({
-          ...activateTabReducer(state, findPaneIdOf(state, bottom.id), bottom.id), bottomOpen: true,
-        }))
+        reduceInSession(targetSessionId, state => openTabInPanel(state, DEFAULT_PANEL_SIDE, bottom))
         clearUnreadFor(bottom.type, targetSessionId)
         safeCall(() => descriptor.onActivate?.(bottom, callbackScope))
       }
       return true
     }
-    // A thread is one conversation across BOTH carriers. Opening its history
-    // entry must not duplicate it on the other surface (closing either copy
+    // A thread is one conversation across every panel. Opening its history
+    // entry must not duplicate it in another panel (closing either copy
     // would otherwise archive the thread still displayed by the first).
     if (isMultipleTab(descriptor) && descriptor.dedupeKey !== undefined && seed.meta !== undefined) {
       const candidate: SidebarTab = { id: seed.id ?? seed.type, type: seed.type, title: seed.title ?? '', meta: seed.meta }
       const key = descriptor.dedupeKey(candidate)
       if (key !== undefined) {
         const match = (tab: SidebarTab): boolean => tab.type === seed.type && descriptor.dedupeKey?.(tab) === key
-        if (reuseBottom(match)) return
-        if (surface?.findTab?.(targetSessionId, seed.type, match) !== undefined) {
-          surface.openTab({ sessionId: targetSessionId, kind: seed.type, params: { meta: seed.meta }, revealIfOpened: true, reveal: seed.reveal !== false, matchTab: match, reuseTab: () => reuseBottom(match) })
-          return
-        }
+        if (reuseOpen(match)) return
       }
-    }
-    // ── Native right Sidebar ──────────────────────────────────────────────
-    // With the native surface installed, every open except an explicit
-    // bottom-panel one — and except a `bottomOnly` type, which has no native
-    // tab at all — lands there. The path seed's meaning depends on the
-    // type: `editor` is the only kind registered with
-    // `dsh-resource://file/**` patterns (src/client/native/index.ts), so its
-    // path seeds become resource addresses (the native registry routes the
-    // address back to the editor); a path-less editor open becomes the
-    // `files` page kind. Every OTHER type keeps the page open — its path is
-    // component state, not a file to open — and rides the seed (path
-    // included) as navigation params, which the tab adapter merges onto the
-    // synthetic record's `tab.path` for the registered component.
-    if (surface !== undefined && seed.target !== 'bottom' && descriptor.bottomOnly !== true) {
-      // "Open to the side" asks the host for a NEW pane instead of reusing
-      // the pane the acting tab lives in. `revealIfOpened: false` permits a
-      // duplicate of an already-open resource, so the split really happens
-      // (the host's `preferNewPane` falls back to the target pane when no
-      // split is available — that fallback is the host's rule, not ours).
-      const side = seed.target === 'side'
-      const state = store.getSnapshot().state
-      // The descriptor's own factory mints what a view needs beyond the seed:
-      // the side chat's thread bootstrap / reattach meta, the terminal's
-      // per-instance title. A `null` return refuses the open (terminal cap).
-      const minted = descriptor.createTab === undefined || state === undefined
-        ? undefined
-        : descriptor.createTab(state)
-      if (minted === null) return
-      const title = seed.title ?? minted?.tab.title
-        ?? (typeof descriptor.title === 'function' ? descriptor.title() : descriptor.title)
-      // Multi-instance kinds (terminal / browser / side chat / diff) mint a
-      // fresh tab per open; single-instance kinds focus the existing one.
-      const revealIfOpened = descriptor.createTab === undefined
-      // Whether this open may FOCUS what it lands on. `target: 'side'` never
-      // does (it is a split beside the reader's page), and a background
-      // activation asks for the same without the split (`reveal: false`),
-      // which is what keeps a gated auto-open from taking the column over.
-      const reveal = seed.reveal !== false && !side
-      // A url seed lands on `path`: the browser tab reads its address from
-      // there and persists navigations back to the same field
-      // (BrowserView's `persist`), so dropping the seed left an opened tab
-      // with an empty address bar. `path` means the file to open only for
-      // `editor`, which never carries a url seed.
-      const componentPath = seed.path ?? seed.url
-      const synthetic: SidebarTab = {
-        id: seed.id ?? minted?.tab.id ?? seed.type,
-        type: seed.type,
-        title,
-        ...(componentPath === undefined ? {} : { path: componentPath }),
-        ...(seed.diff === undefined ? {} : { diff: seed.diff }),
-        ...(seed.line === undefined ? {} : { line: seed.line }),
-        ...(seed.meta === undefined && minted?.tab.meta === undefined ? {} : { meta: seed.meta ?? minted?.tab.meta }),
-      }
-      if (seed.type === 'editor') {
-        if (seed.path !== undefined) {
-          // No `kind` is named on the resource open: the HOST's tab registry
-          // decides the claiming type (#695), so a third-party type with a
-          // more specific pattern (a `.drawio` canvas at `extension` priority)
-          // receives the file and the plugin's editor only takes what nobody
-          // else claims. `claim()` throws when nothing recognizes the address;
-          // the editor's `dsh-resource://file/**` plus the built-in previews
-          // cover every file address in practice.
-          surface.openResource({
-            sessionId: targetSessionId,
-            address: surface.fileAddress(targetSessionId, scope?.cwd, seed.path),
-            revealIfOpened: reveal,
-            // The reference's landing line, when the open came from one
-            // (`a.c#L131` — #826). Transient: the record spends it on arrival.
-            ...(seed.line === undefined ? {} : { line: seed.line }),
-            ...(side ? { preferNewPane: true } : {}),
-          })
-        } else {
-          // The path-less editor window IS the file explorer.
-          surface.openTab({ sessionId: targetSessionId, kind: 'files', params: {}, revealIfOpened: reveal })
-        }
-      } else {
-        // A component type's path seed stays on the page open (regression
-        // #632: rerouting every path seed into openResource sent the open to
-        // the editor, so the registered component never mounted).
-        const dedupeKey = descriptor.dedupeKey
-        const key = isMultipleTab(descriptor) ? dedupeKey?.(synthetic) : undefined
-        surface.openTab({
-          sessionId: targetSessionId,
-          kind: seed.type,
-          ...(key === undefined ? {} : { matchTab: (tab: SidebarTab) => dedupeKey?.(tab) === key, reuseTab: () => reuseBottom(tab => tab.type === seed.type && dedupeKey?.(tab) === key), reveal: seed.reveal !== false }),
-          params: {
-            title,
-            ...(seed.path === undefined ? {} : { path: seed.path }),
-            ...(seed.url === undefined ? {} : { url: seed.url }),
-            ...(seed.diff === undefined ? {} : { diff: seed.diff }),
-            ...(synthetic.meta === undefined ? {} : { meta: synthetic.meta }),
-          },
-          revealIfOpened: reveal && revealIfOpened,
-          ...(side ? { preferNewPane: true } : {}),
-        })
-      }
-      // The native surface reports one open event, not create-vs-focus, so a
-      // lifecycle consumer hears onOpen (documented in the guide).
-      safeCall(() => descriptor.onOpen?.(synthetic, callbackScope))
-      return
     }
     // Whether this open targets a session that is NOT the one on screen: a
     // targeted open must not auto-expand panels the user cannot see (the
@@ -1513,10 +1297,23 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     // dedupe/id-safety-net focus is an ACTIVATION, not an open).
     let created: SidebarTab | undefined
     let activated: SidebarTab | undefined
-    // A bottom-targeted open lands in the bottom workbench's own pane; the
-    // right tree it would otherwise follow is no longer rendered (DSH's
-    // native sidebar owns the right column).
-    const land = openTabInBottomPane
+    const resolveSide = (state: SidebarState): PanelSide => {
+      if (descriptor.bottomOnly === true) return BOTTOM_ONLY_SIDE
+      if (seed.target === 'side') return SIDE_OPEN_SIDE
+      if (seed.target !== undefined) return seed.target
+      return activeSide(state)
+    }
+    const land = (state: SidebarState, tab: SidebarTab): SidebarState => {
+      if (descriptor.bottomOnly !== true && seed.target === undefined && state.activePane !== null) {
+        const container = containerOfPane(state, state.activePane)
+        if (container?.kind === 'float') {
+          return openTabInFloat(state, container.floatId, tab, { reveal: seed.reveal, preferPaneId: state.activePane })
+        }
+      }
+      const side = resolveSide(state)
+      if (seed.target === 'side') return openTabBeside(state, side, tab, 'row')
+      return openTabInPanel(state, side, tab, { reveal: seed.reveal })
+    }
     const reducer = (state: SidebarState): SidebarState => {
       // Let the descriptor mint the tab (and any state patch it owns).
       let tab: SidebarTab
@@ -1545,22 +1342,14 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       }
       // Classify the landing against the INPUT state FIRST: a FOCUS fires
       // onActivate with the tab that is active NOW; a real creation fires
-      // onOpen with the minted tab. Both the dedupeKey match AND the id
-      // match count as a focus — a descriptor deduping by key (e.g. editor
-      // by path) can focus an existing tab for a NEW requested id, and
-      // classifying that as a creation would fire onOpen with a phantom
-      // tab that never closes.
+      // onOpen with the minted tab.
       const dedupeKey = descriptor.dedupeKey ?? (descriptor.single === true ? () => descriptor.id : undefined)
       const key = dedupeKey?.(tab)
-      const inputTabs = allLeaves(state.bottomSplits).flatMap(leaf => leaf.tabs)
+      const inputTabs = allStateLeaves(state).flatMap(leaf => leaf.tabs)
       const existedByKey = key !== undefined
         && inputTabs.some(candidate => candidate.type === tab.type && dedupeKey!(candidate) === key)
       const existedById = tabOpenIn(state, tab.id)
       const isCreation = !existedByKey && !existedById
-      // A URL seed pre-fills a NEWLY CREATED tab's path (the browser tab
-      // navigates to it on mount); a FOCUS must never have its path
-      // overwritten. An explicit seed.title still wins over a createTab-
-      // minted default title (e.g. the sidebar-browser's hostname title).
       let landed: SidebarState = next
       if (seed.url !== undefined && isCreation) {
         landed = patchTab(next, tab.id, {
@@ -1568,27 +1357,24 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
           ...(seed.title !== undefined ? { title: seed.title } : {}),
         })
       }
-      // Lifecycle capture (before the auto-expand block, which early-returns).
       if (isCreation) {
-        // Resolve the ACTUAL landed tab — the url patch mints a new object,
-        // so the callback must see the tab that was really inserted.
-        const landedTabs = allLeaves(landed.bottomSplits).flatMap(leaf => leaf.tabs)
+        const landedTabs = allStateLeaves(landed).flatMap(leaf => leaf.tabs)
         created = landedTabs.find(candidate => candidate.id === tab.id) ?? tab
       } else {
-        // A focus happened: resolve the tab that is actually active now and
-        // report THAT to onActivate (never the caller's un-inserted seed).
-        const candidates = allLeaves(landed.bottomSplits).flatMap(leaf => leaf.tabs)
+        const candidates = allStateLeaves(landed).flatMap(leaf => leaf.tabs)
         activated = key !== undefined
           ? candidates.find(candidate => candidate.type === tab.type && dedupeKey!(candidate) === key)
           : candidates.find(candidate => candidate.id === tab.id)
         activated ??= tab
       }
-      // Every open that lands in the workbench is visible: a creation
-      // expands it (openTabInBottomPane) and so does a FOCUS (the dedupe/id
-      // reducers only activate the tab). An open targeted at an INACTIVE
-      // session expands THAT session's workbench — it is waiting for the
-      // user when they switch to it.
-      return landed.bottomOpen ? landed : { ...landed, bottomOpen: true }
+      if (seed.reveal === false) {
+        return landed
+      }
+      const targetTabId = (created ?? activated ?? tab).id
+      const loc = stateLeafWithTab(landed, targetTabId)
+      if (loc?.container.kind === 'float') return landed
+      const side = loc?.side ?? DEFAULT_PANEL_SIDE
+      return updatePanel(landed, side, { open: true })
     }
     // A scope targeting ANOTHER session lands the open there without
     // switching the UI; a scope naming the active session (or no scope)
@@ -1621,32 +1407,14 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
 
   const closeTab = (tabId: string, scope?: SessionScope): void => {
     const sessionId = scope?.sessionId ?? store.getSnapshot().sessionId
-    if (surface !== undefined && sessionId !== undefined) {
-      const closedNative = surface.close(sessionId, tabId)
-      if (closedNative !== undefined) {
-        const descriptor = tabs.get(closedNative.type)
-        if (descriptor !== undefined) {
-          safeCall(() => descriptor.onClose?.(
-            {
-              id: tabId,
-              type: closedNative.type as TabType,
-              title: closedNative.title,
-              ...(closedNative.meta === undefined ? {} : { meta: closedNative.meta }),
-            },
-            scope ?? { sessionId },
-          ))
-        }
-        return
-      }
-    }
     let closed: SidebarTab | undefined
     const closeOne = (state: SidebarState): SidebarState => {
       // Unknown tab ids are a strict no-op: no state churn, no notify, no
       // pointless localStorage rewrite (mirrors updateTab's short-circuit).
       if (!tabOpenIn(state, tabId)) return state
       const paneId = findPaneIdOf(state, tabId)
-      const leaf = leafWithTab(state.bottomSplits, tabId)
-      closed = leaf?.tabs.find(tab => tab.id === tabId)
+      const loc = stateLeafWithTab(state, tabId)
+      closed = loc?.leaf.tabs.find(tab => tab.id === tabId)
       return closeTabReducer(state, paneId, tabId)
     }
     // The row lives in ITS session's tree: an explicit scope that is not on
@@ -1675,7 +1443,6 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     patch: { title?: string; path?: string; meta?: unknown },
     sessionId?: string,
   ): void => {
-    if (surface?.update(tabId, patch, sessionId) === true) return
     const patchOne = (state: SidebarState): SidebarState => patchTab(state, tabId, {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.path !== undefined ? { path: patch.path } : {}),
@@ -1692,25 +1459,15 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
   /** Activate an open tab (the tab-bar activation path; fires onActivate). */
   const activateTab = (tabId: string, scope?: SessionScope): void => {
     // Activating a tab is the reader LOOKING at that page, so it retires the
-    // unread dot wherever the tab lives. Resolved before the activation
-    // because the native branch below returns early: the record (and therefore
-    // the type) is dropped when the tab unmounts. Nothing is marked unread in
-    // the target session by a cross-session activation (the service's own
-    // background triggers mark the session they are actually running for), so
-    // an unknown type clears nothing.
-    const activatedSessionId = scope?.sessionId ?? store.getSnapshot().sessionId
-    if (activatedSessionId !== undefined) {
-      const type = surface?.tabTypeOf?.(activatedSessionId, tabId)
-      if (type !== undefined) clearUnreadFor(type, activatedSessionId)
-    }
-    if (surface?.activate(tabId, scope?.sessionId) === true) return
+    // unread dot of the activated tab's type (below, once the store resolved
+    // the record). An unknown id clears nothing.
     let activated: SidebarTab | undefined
     store.reduce((state) => {
       // Unknown tab ids are a strict no-op (no state churn / notify).
       if (!tabOpenIn(state, tabId)) return state
       const paneId = findPaneIdOf(state, tabId)
-      const leaf = leafWithTab(state.bottomSplits, tabId)
-      activated = leaf?.tabs.find(tab => tab.id === tabId)
+      const loc = stateLeafWithTab(state, tabId)
+      activated = loc?.leaf.tabs.find(tab => tab.id === tabId)
       return activateTabReducer(state, paneId, tabId)
     })
     if (activated !== undefined) {
@@ -1728,13 +1485,8 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
    *  to the file name; the tab id is path-derived, like the internal
    *  open-path interception, so distinct files open side by side).
    *
-   *  The `editor` seed does NOT hard-code the winner (#695): with the native
-   *  surface installed, `openTab`'s native branch turns the path seed into a
-   *  resource address and the HOST's tab registry decides the claiming type —
-   *  a third-party type registered with a more specific pattern (a `.drawio`
-   *  canvas, say) renders its own tab, and the plugin's editor only takes
-   *  files nobody else claims. (This module holds no ctx, so the probe used
-   *  by the tree's own carriers lives in sidebar-file.ts instead.)
+   *  The seed always lands as an `editor` tab in the plugin's own panels;
+   *  the editor host routes the file to a matching file viewer itself.
    *
    *  `options.line` rides the seed's own landing line (#826) and
    *  `options.lineEnd` arms the landing flash's span through the side channel
@@ -1775,7 +1527,6 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     openTab,
     closeTab,
     hasTab: (tabId, sessionId) => {
-      if (surface?.has(tabId, sessionId) === true) return true
       const state = store.getSessionState(sessionId)
       return state !== undefined && tabOpenIn(state, tabId)
     },
@@ -1788,8 +1539,6 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     activateTab,
     openFile,
     hostRouteUrl: (path: string): string => resolveHostRoute(path).href,
-    setSurface: (next: SidebarSurface | undefined) => { surface = next },
-    nativePathTabs: () => surface?.pathTabs?.() ?? [],
     clearUnread: clearUnreadFor,
   }
   const registerSidechatSurfaceAdapter = bindSidechatSurfaces(service)
@@ -1806,12 +1555,12 @@ function applyDedupe(
   state: SidebarState,
   tab: SidebarTab,
   descriptor: TabDescriptor,
-  land: (state: SidebarState, tab: SidebarTab) => SidebarState = openTabInBottomPane,
+  land: (state: SidebarState, tab: SidebarTab) => SidebarState,
 ): SidebarState {
   const dedupeKey = descriptor.dedupeKey ?? (descriptor.single === true ? () => descriptor.id : undefined)
   const key = dedupeKey?.(tab)
   if (key !== undefined) {
-    for (const leaf of allLeaves(state.bottomSplits)) {
+    for (const leaf of allStateLeaves(state)) {
       const existing = leaf.tabs.find(t => t.type === tab.type && dedupeKey!(t) === key)
       if (existing !== undefined) return activateTabReducer(state, leaf.id, existing.id)
     }
@@ -1821,7 +1570,7 @@ function applyDedupe(
 
 /** Find which pane hosts a tab id ('' if none). */
 function findPaneIdOf(state: SidebarState, tabId: string): string {
-  for (const leaf of allLeaves(state.bottomSplits)) {
+  for (const leaf of allStateLeaves(state)) {
     if (leaf.tabs.some(t => t.id === tabId)) return leaf.id
   }
   return state.activePane ?? ''

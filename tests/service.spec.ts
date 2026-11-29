@@ -21,7 +21,7 @@ if (g.localStorage === undefined) {
 }
 
 import { createBetterSidebarService, matchUrlTarget, SIDEBAR_FEATURES, SIDEBAR_SERVICE_VERSION } from '../src/client/service.ts'
-import { createSidebarStore, allLeaves, makeDefaultState, openDiffTab, openTabInBottomPane, sanitizeState } from '../src/client/state.ts'
+import { createSidebarStore, allLeaves, makeDefaultState, openDiffTab, openTabInPanel, sanitizeState, updatePanel } from '../src/client/state.ts'
 
 describe('BetterSidebar service', () => {
   it('provides the opt-in sidechat adapter registration without exposing internal attach/dispose', () => {
@@ -120,7 +120,7 @@ describe('enable switches (declarative settings)', () => {
     store.setSession('s1')
     service.openTab({ type: 'explorer', title: 'Explorer' })
     // No EXPLORER tab landed.
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs.filter(t => t.type === 'explorer')).toHaveLength(0)
   })
 
@@ -135,7 +135,7 @@ describe('enable switches (declarative settings)', () => {
     // The gate really is open: the programmatic open lands.
     store.setSession('s1')
     service.openTab({ type: 'helper', title: 'Helper' })
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
     expect(tabs.filter(tab => tab.type === 'helper')).toHaveLength(1)
   })
 
@@ -313,7 +313,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'singleton', title: 'Singleton' })
     service.openTab({ type: 'singleton', title: 'Singleton' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs.filter(t => t.type === 'singleton')).toHaveLength(1)
   })
 
@@ -329,7 +329,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'multi', title: 'Multi', id: 'multi:1' })
     service.openTab({ type: 'multi', title: 'Multi', id: 'multi:2' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs.filter(t => t.type === 'multi')).toHaveLength(2)
   })
 
@@ -345,7 +345,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'multi', title: 'Multi', id: 'multi:1' })
     service.openTab({ type: 'multi', title: 'Multi', id: 'multi:1' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs.filter(t => t.type === 'multi')).toHaveLength(1)
   })
 
@@ -365,7 +365,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'counter', title: 'Counter' })
     service.openTab({ type: 'counter', title: 'Counter' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'counter')
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'counter')
     expect(tabs).toHaveLength(2)
     expect(tabs[0]!.id).toBe('counter:1')
     expect(tabs[1]!.id).toBe('counter:2')
@@ -380,7 +380,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'editor', title: 'main.ts', path: '/p/main.ts' })
     const state = store.getSnapshot().state!
     // The editor tab is identified by its path.
-    const tab = allLeaves(state.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'editor' && t.path === '/p/main.ts')
+    const tab = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'editor' && t.path === '/p/main.ts')
     expect(tab?.title).toBe('main.ts')
   })
 
@@ -399,7 +399,7 @@ describe('service.openTab dedupe', () => {
     store.setSession('s1')
     service.openTab({ type: 'browser', url: 'https://example.com/x', title: 'example.com' })
     const state = store.getSnapshot().state!
-    const tab = allLeaves(state.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'browser')
+    const tab = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'browser')
     expect(tab?.id).toBe('browser:1')
     expect(tab?.path).toBe('https://example.com/x')
     expect(tab?.title).toBe('example.com')
@@ -413,7 +413,7 @@ describe('service.openTab dedupe', () => {
     store.setSession('s1')
     service.openTab({ type: 'plain' })
     const state = store.getSnapshot().state!
-    const tab = allLeaves(state.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'plain')
+    const tab = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'plain')
     expect(tab?.title).toBe('Plain')
   })
 
@@ -425,7 +425,7 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'singleton' })
     service.openTab({ type: 'singleton', id: 'singleton:extra' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'singleton')
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'singleton')
     expect(tabs).toHaveLength(1)
   })
 
@@ -443,11 +443,11 @@ describe('service.openTab dedupe', () => {
     service.openTab({ type: 'multi', id: 'multi:1' })
     service.openTab({ type: 'multi', id: 'multi:2' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'multi')
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'multi')
     expect(tabs).toHaveLength(2)
     service.openTab({ type: 'multi', id: 'multi:1' })
     const state2 = store.getSnapshot().state!
-    const tabs2 = allLeaves(state2.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'multi')
+    const tabs2 = allLeaves(state2.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'multi')
     expect(tabs2).toHaveLength(2)
   })
 
@@ -487,7 +487,7 @@ describe('service.openTab dedupe', () => {
     // (the descriptor's dedupeKey is the same per-change id rule).
     service.openTab({ type: 'diff', title: 'a.ts', diff: seed, id: 'diff:1' })
     const state = store.getSnapshot().state!
-    const tabs = allLeaves(state.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'diff')
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'diff')
     expect(tabs).toHaveLength(1)
   })
 })
@@ -500,7 +500,7 @@ describe('service.openTab in the bottom workbench', () => {
     store.setSession('s1')
     service.openTab({ type: 'git', title: 'Git' })
     const state = store.getSnapshot().state!
-    expect(allLeaves(state.bottomSplits).flatMap(l => l.tabs).some(t => t.type === 'git')).toBe(true)
+    expect(allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).some(t => t.type === 'git')).toBe(true)
   })
 
   it('closeTab by id closes a tab living in the bottom tree', () => {
@@ -510,77 +510,55 @@ describe('service.openTab in the bottom workbench', () => {
     store.setSession('s1')
     service.openTab({ type: 'git', title: 'Git' })
     const state = store.getSnapshot().state!
-    const gitTab = allLeaves(state.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'git')!
+    const gitTab = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'git')!
     service.closeTab(gitTab.id)
     const after = store.getSnapshot().state!
-    expect(allLeaves(after.bottomSplits).flatMap(l => l.tabs).some(t => t.id === gitTab.id)).toBe(false)
+    expect(allLeaves(after.panels.bottom.tree).flatMap(l => l.tabs).some(t => t.id === gitTab.id)).toBe(false)
   })
 })
 
-describe('service.openTab target: side (native split)', () => {
-  /** A store + service with a recording native surface installed. */
-  function nativeSetup(): {
+describe('service.openTab target: side (store split)', () => {
+  function setup(): {
     store: ReturnType<typeof createSidebarStore>
     service: ReturnType<typeof createBetterSidebarService>
-    placed: Array<{ address: string; preferNewPane?: boolean; revealIfOpened?: boolean }>
   } {
     const store = createSidebarStore()
     const service = createBetterSidebarService(store)
     service.registerTab({ id: 'editor', title: 'Editor', dedupeKey: (tab) => tab.path, component: () => null })
     store.setSession('s1')
-    const placed: Array<{ address: string; preferNewPane?: boolean; revealIfOpened?: boolean }> = []
-    service.setSurface({
-      openTab: () => {},
-      openResource: (input) => {
-        placed.push({
-          address: input.address,
-          ...(input.preferNewPane === undefined ? {} : { preferNewPane: input.preferNewPane }),
-          revealIfOpened: input.revealIfOpened,
-        })
-      },
-      fileAddress: (sessionId, cwd, path) => `dsh-resource://file/${sessionId}${path}`,
-      close: () => undefined,
-      update: () => false,
-      activate: () => false,
-      has: () => false,
-    })
-    return { store, service, placed }
+    return { store, service }
   }
+  const tabsOf = (store: ReturnType<typeof createSidebarStore>, side: 'right' | 'bottom') =>
+    allLeaves(store.getSnapshot().state!.panels[side].tree).flatMap(l => l.tabs)
 
-  it('a side-targeted path open asks the host for a NEW pane and permits duplicates', () => {
-    const { service, placed } = nativeSetup()
+  it('a side-targeted path open lands in a fresh pane of the right panel and opens it', () => {
+    const { store, service } = setup()
     service.openTab({ type: 'editor', path: '/w/a.ts', target: 'side' })
-    expect(placed).toHaveLength(1)
-    expect(placed[0]).toMatchObject({ address: 'dsh-resource://file/s1/w/a.ts', preferNewPane: true, revealIfOpened: false })
+    const right = store.getSnapshot().state!.panels.right
+    expect(right.open).toBe(true)
+    const leaves = allLeaves(right.tree).filter(leaf => leaf.tabs.some(t => t.path === '/w/a.ts'))
+    expect(leaves).toHaveLength(1)
+    expect(store.getSnapshot().state!.activePane).toBe(leaves[0]!.id)
   })
 
-  it('a plain (right) open keeps the host reveal and does not ask for a split', () => {
-    const { service, placed } = nativeSetup()
-    service.openTab({ type: 'editor', path: '/w/a.ts' })
-    expect(placed).toHaveLength(1)
-    // Absent (not merely falsy) — the host then uses its own default placement.
-    expect(placed[0]!.preferNewPane).toBeUndefined()
-    expect(placed[0]!.revealIfOpened).toBe(true)
-  })
-
-  it('a side-targeted open never lands in the bottom workbench', () => {
-    const { store, service } = nativeSetup()
-    const before = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).length
+  it('a side-targeted open never lands in the bottom panel', () => {
+    const { store, service } = setup()
+    const before = tabsOf(store, 'bottom').length
     service.openTab({ type: 'editor', path: '/w/a.ts', target: 'side' })
-    expect(allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs)).toHaveLength(before)
+    expect(tabsOf(store, 'bottom')).toHaveLength(before)
   })
 
-  it('a bottom-targeted open still lands in the bottom workbench', () => {
-    const { store, service } = nativeSetup()
+  it('a bottom-targeted open still lands in the bottom panel', () => {
+    const { store, service } = setup()
     service.openTab({ type: 'editor', path: '/w/a.ts', target: 'bottom' })
-    expect(allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).some(t => t.path === '/w/a.ts')).toBe(true)
+    expect(tabsOf(store, 'bottom').some(t => t.path === '/w/a.ts')).toBe(true)
+    expect(tabsOf(store, 'right').some(t => t.path === '/w/a.ts')).toBe(false)
   })
 })
-
 describe('service.openTab auto-expand for content opens', () => {
   /** Collapse the bottom workbench (the plugin's only panel). */
   const collapseWorkbench = (store: ReturnType<typeof createSidebarStore>): void => {
-    store.reduce(s => ({ ...s, bottomOpen: false }))
+    store.reduce(s => updatePanel(s, 'bottom', { open: false }))
   }
 
   it('expands the collapsed workbench for a path (file) open', () => {
@@ -591,8 +569,8 @@ describe('service.openTab auto-expand for content opens', () => {
     collapseWorkbench(store)
     service.openTab({ type: 'editor', title: 'main.ts', path: '/p/main.ts' })
     const state = store.getSnapshot().state!
-    expect(state.bottomOpen).toBe(true)
-    expect(allLeaves(state.bottomSplits).flatMap(l => l.tabs).some(t => t.type === 'editor')).toBe(true)
+    expect(state.panels.bottom.open).toBe(true)
+    expect(allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).some(t => t.type === 'editor')).toBe(true)
   })
 
   it('expands the collapsed workbench for a URL (browser) open', () => {
@@ -602,7 +580,7 @@ describe('service.openTab auto-expand for content opens', () => {
     store.setSession('s1')
     collapseWorkbench(store)
     service.openTab({ type: 'browser', url: 'https://example.com', title: 'example.com' })
-    expect(store.getSnapshot().state!.bottomOpen).toBe(true)
+    expect(store.getSnapshot().state!.panels.bottom.open).toBe(true)
   })
 
   it('expands the collapsed workbench even when the open focuses an existing tab (id dedupe)', () => {
@@ -614,8 +592,8 @@ describe('service.openTab auto-expand for content opens', () => {
     collapseWorkbench(store)
     service.openTab({ type: 'editor', title: 'main.ts', path: '/p/main.ts' })
     const state = store.getSnapshot().state!
-    expect(state.bottomOpen).toBe(true)
-    expect(allLeaves(state.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'editor' && t.path === '/p/main.ts')).toHaveLength(1)
+    expect(state.panels.bottom.open).toBe(true)
+    expect(allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'editor' && t.path === '/p/main.ts')).toHaveLength(1)
   })
 })
 
@@ -671,7 +649,7 @@ describe('updateTab (v0.12.0)', () => {
     store.setSession('s1')
     service.openTab({ type: 'doc', title: 'Doc', id: 'doc:1' })
     service.updateTab('doc:1', { title: 'Compiling…', meta: { progress: 42 } })
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.id === 'doc:1')!
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.id === 'doc:1')!
     expect(tab.title).toBe('Compiling…')
     expect(tab.meta).toEqual({ progress: 42 })
     // A missing tab id is a no-op (does not throw).
@@ -693,12 +671,12 @@ describe('activateTab (v0.12.0)', () => {
     })
     store.setSession('s1')
     service.openTab({ type: 'git', title: 'Git' })
-    const gitTab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'git')!
+    const gitTab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'git')!
     expect(gitTab).toBeDefined()
     service.activateTab(gitTab.id)
     expect(seen).toEqual([{ tab: gitTab.id, sessionId: 's1' }])
     // The active pane is the bottom leaf hosting the tab.
-    expect(store.getSnapshot().state!.activePane).toBe(allLeaves(store.getSnapshot().state!.bottomSplits).find(l => l.tabs.some(t => t.id === gitTab.id))!.id)
+    expect(store.getSnapshot().state!.activePane).toBe(allLeaves(store.getSnapshot().state!.panels.bottom.tree).find(l => l.tabs.some(t => t.id === gitTab.id))!.id)
   })
 })
 
@@ -712,10 +690,10 @@ describe('targeted openTab (v0.12.0)', () => {
     // The UI snapshot still shows s1, untouched (no notes tab landed there).
     const snapshot = store.getSnapshot()
     expect(snapshot.sessionId).toBe('s1')
-    expect(allLeaves(snapshot.state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'notes')).toHaveLength(0)
+    expect(allLeaves(snapshot.state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'notes')).toHaveLength(0)
     // Switching to s2 reveals the tab.
     store.setSession('s2')
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs.map(t => t.id)).toContain('notes:1')
   })
 
@@ -728,7 +706,7 @@ describe('targeted openTab (v0.12.0)', () => {
     store.subscribe(() => { calls++ })
     service.openTab({ type: 'explorer', title: 'Explorer' }, { sessionId: 's1' })
     expect(calls).toBe(1)
-    expect(store.getSnapshot().state!.bottomSplits).not.toBe(undefined)
+    expect(store.getSnapshot().state!.panels.bottom.tree).not.toBe(undefined)
   })
 
   it('dedupe runs against the TARGET session (opens there focus an existing tab of that session)', () => {
@@ -739,7 +717,7 @@ describe('targeted openTab (v0.12.0)', () => {
     service.openTab({ type: 'notes', title: 'Notes' }, { sessionId: 's2' })
     service.openTab({ type: 'notes', title: 'Notes' }, { sessionId: 's2' })
     store.setSession('s2')
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'notes')
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'notes')
     expect(tabs).toHaveLength(1)
   })
 })
@@ -753,12 +731,12 @@ describe('openFile (v0.12.0)', () => {
     service.openFile({ sessionId: 's1', cwd: '/p' }, '/p/src/main.ts')
     const state = store.getSnapshot().state!
     // The editor tab is identified by its path.
-    const tab = allLeaves(state.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'editor' && t.path !== undefined)
+    const tab = allLeaves(state.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'editor' && t.path !== undefined)
     expect(tab?.title).toBe('main.ts')
     expect(tab?.path).toBe('/p/src/main.ts')
     // Windows separators are handled too.
     service.openFile({ sessionId: 's1' }, 'C:\\x\\y\\spec.ts', 'custom title')
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'editor')
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'editor')
     expect(tabs[tabs.length - 1]?.title).toBe('custom title')
     expect(tabs[tabs.length - 1]?.path).toBe('C:\\x\\y\\spec.ts')
   })
@@ -795,7 +773,7 @@ describe('tab lifecycle callbacks (v0.12.0)', () => {
     const { store, service, events } = setup()
     store.setSession('s1')
     service.openTab({ type: 'life', title: 'Life' })
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'life')!
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'life')!
     events.length = 0
     service.closeTab(tab.id)
     expect(events).toEqual(['close'])
@@ -832,7 +810,7 @@ describe('tab lifecycle callbacks (v0.12.0)', () => {
     })
     store.setSession('s1')
     expect(() => service.openTab({ type: 'boom', title: 'Boom' })).not.toThrow()
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'boom')!
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'boom')!
     expect(() => service.closeTab(tab.id)).not.toThrow()
   })
 
@@ -842,7 +820,7 @@ describe('tab lifecycle callbacks (v0.12.0)', () => {
     store.setPrefs({ ...store.getPrefs(), tabsEnabled: { life: false } })
     service.openTab({ type: 'life', title: 'Life' })
     expect(events).toEqual([])
-    expect(allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'life')).toHaveLength(0)
+    expect(allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'life')).toHaveLength(0)
   })
 })
 
@@ -853,19 +831,19 @@ describe('tab meta (v0.12.0)', () => {
     service.registerTab({ id: 'db', title: 'DB', component: () => null })
     store.setSession('s1')
     service.openTab({ type: 'db', title: 'DB', id: 'db:1', meta: { table: 'users', page: 3 } })
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.id === 'db:1')!
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.id === 'db:1')!
     expect(tab.meta).toEqual({ table: 'users', page: 3 })
     // Reload round-trip: the persisted shape sanitizes back with meta intact.
     const sanitized = sanitizeState(JSON.parse(JSON.stringify(store.getSnapshot().state!)))
-    const restored = allLeaves(sanitized!.bottomSplits).flatMap(l => l.tabs).find(t => t.id === 'db:1')!
+    const restored = allLeaves(sanitized!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.id === 'db:1')!
     expect(restored.meta).toEqual({ table: 'users', page: 3 })
   })
 
   it('older persisted tabs (no meta) sanitize unchanged', () => {
     const state = makeDefaultState()
-    const withTab = openTabInBottomPane(state, { id: 'tab:old', type: 'git', title: 'Git' })
+    const withTab = openTabInPanel(state, 'bottom', { id: 'tab:old', type: 'git', title: 'Git' })
     const sanitized = sanitizeState(JSON.parse(JSON.stringify(withTab)))
-    const tabs = allLeaves(sanitized!.bottomSplits).flatMap(l => l.tabs)
+    const tabs = allLeaves(sanitized!.panels.bottom.tree).flatMap(l => l.tabs)
     expect(tabs[0]?.meta).toBeUndefined()
   })
 })
@@ -895,7 +873,7 @@ describe('lifecycle classification vs dedupe (codex review fixes)', () => {
       { kind: 'open', tabId: 'doc:1' },
       { kind: 'activate', tabId: 'doc:1' },
     ])
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'doc')
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'doc')
     expect(tabs.map(t => t.id)).toEqual(['doc:1'])
   })
 
@@ -946,7 +924,7 @@ describe('independent CR follow-up fixes', () => {
     store.setSession('s1')
     service.openTab({ type: 'web', title: 'first', url: 'https://a.example' })
     service.openTab({ type: 'web', title: 'second', url: 'https://b.example' })
-    const tabs = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).filter(t => t.type === 'web')
+    const tabs = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).filter(t => t.type === 'web')
     expect(tabs).toHaveLength(1)
     // The focused tab keeps its ORIGINAL url — the second open must not
     // repoint it.
@@ -979,7 +957,7 @@ describe('independent CR follow-up fixes', () => {
     })
     store.setSession('s1')
     service.openTab({ type: 'life', title: 'Life' })
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(l => l.tabs).find(t => t.type === 'life')!
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(l => l.tabs).find(t => t.type === 'life')!
     service.activateTab(tab.id, { sessionId: 's1', cwd: '/work' })
     service.closeTab(tab.id, { sessionId: 's1', cwd: '/work' })
     expect(seen).toEqual([

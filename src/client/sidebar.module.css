@@ -145,21 +145,9 @@
   left: 0;
 }
 
-/* The closed-state affordance is the native rail icon control: a plain
-   28px circle (the app's icon-button size — the cluster must stay inside
-   the 34px tab-strip band so it never covers the pane headers below),
+/* The header toggles: the app's icon-button pattern — a plain 28px circle,
    transparent fill, secondary ink; hover raises the fill. No border, no
    shadow — the icon alone is the affordance. */
-/* 空白会话（宿主不渲染会话头）时的底部工作台入口（sidebar/dock-fallback.tsx）：
-   fixed 定位到宿主「Open right sidebar」按钮左侧紧邻，top/left 由 JS 按 rect 对齐。 */
-.dockFallback {
-  position: fixed;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  z-index: 40;
-}
-
 .toggleButton {
   display: flex;
   align-items: center;
@@ -181,10 +169,102 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.toggleButton[data-active='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 .toggleButton:disabled,
 .toggleButton[aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
+}
+
+/* The shared left-panel glyph, turned toward the toggle's side (the
+   transform comes from PANEL_SIDE_META.iconTransform). */
+.toggleGlyph {
+  display: inline-flex;
+}
+
+/* Four-panel toggle cluster in conversation.session.header.corner. */
+.panelToggleBar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.layoutMenuAnchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.layoutSavePopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-shadow-lv2);
+  -webkit-app-region: no-drag;
+}
+
+.layoutSaveInput {
+  width: 150px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+  outline: none;
+}
+
+.layoutSaveInput:focus {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.layoutSaveBtn,
+.layoutSaveBtnSecondary {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font: var(--dsw-font-xxs-12);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.layoutSaveBtn {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-inverted);
+}
+
+.layoutSaveBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.layoutSaveBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.layoutSaveBtnSecondary {
+  background: transparent;
+  border-color: var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.layoutSaveBtnSecondary:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
 .panelBody {
@@ -194,55 +274,75 @@
   display: flex;
 }
 
-/* ── Bottom panel ──────────────────────────────────────────────────────── */
+/* ── Docked panels ─────────────────────────────────────────────────────── */
 
-/* The bottom panel: an independent workbench at the bottom of the CENTER
-   column only (the Sidebar shell writes left/right inline: from the app's
-   own left sidebar to the right panel's left edge) — the sidebars never
-   give up any position. Same surface as the right panel, with a top
-   hairline instead of the left one. Host-internal z-index 40 mirrors the
-   right panel; the absolute global layer comes from the host (25), below
-   DSH's ui-cordis dynamic-plugin panel (30) so the cordis inventory
-   surface floats above the workbench, and below the app's overlay stack
-   (100+) so popups win over the workbench (issue #52). */
-.bottomPanel {
+/* One rule set for every side. The shell writes the panel's own edge and
+   (for top / bottom) its cross edges inline from the center column's live
+   geometry (layout-push.ts panelPlacement), plus its size on its axis.
+   Corners belong to the left / right panels: they span the full height,
+   while top / bottom span only the width between them. Host-internal
+   z-order: the corner owners sit above the cross panels. The absolute
+   global layer comes from the host (25), below DSH's ui-cordis
+   dynamic-plugin panel (30) and below the app's overlay stack (100+) so
+   popups win over the workbench (issue #52). */
+.panel {
   position: absolute;
-  bottom: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
   background: var(--dsw-alias-bg-layer-1);
-  border-top: 1px solid var(--dsw-alias-border-l2);
   /* Re-enable interaction inside the click-transparent panel host. */
   pointer-events: auto;
-  /* Bottom safe-area (notched phones); 0 on desktops. */
-  padding-bottom: env(safe-area-inset-bottom);
-  /* Expand/collapse slides the panel; height drags animate the height. */
+  /* Layout isolation: style containment isolates counter/quote scopes without
+     turning the panel into a fixed-position containing block (`contain: layout`
+     traps `position: fixed` portals/anchor menus rendered from descendants). */
+  contain: style;
+  /* Expand/collapse slides the panel; size drags animate its dimension. */
   transition:
     transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    width var(--ds-transition-duration-slow) var(--ds-ease-in-out),
     height var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-/* Collapsed: slid off-screen, interactive nothing, hidden after the slide. */
-.bottomPanelHidden {
-  transform: translateY(102%);
+.panel[data-dsh-panel-axis='x'] {
+  top: 0;
+  bottom: 0;
+  z-index: 41;
+}
+
+/* The hairline sits on the edge facing the conversation column. */
+.panel[data-dsh-panel='left'] { border-right: 1px solid var(--dsw-alias-border-l2); }
+.panel[data-dsh-panel='right'] { border-left: 1px solid var(--dsw-alias-border-l2); }
+.panel[data-dsh-panel='top'] { border-bottom: 1px solid var(--dsw-alias-border-l2); }
+
+.panel[data-dsh-panel='bottom'] {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  /* Bottom safe-area (notched phones); 0 on desktops. */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Collapsed: slid off its own screen edge (PANEL_SIDE_META.slide),
+   interactive nothing, hidden after the slide. The host clips the overflow. */
+.panelHidden {
+  transform: var(--dsh-panel-slide);
   pointer-events: none;
   visibility: hidden;
   transition:
     transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    width var(--ds-transition-duration-slow) var(--ds-ease-in-out),
     height var(--ds-transition-duration-slow) var(--ds-ease-in-out),
     visibility 0s linear var(--ds-transition-duration-slow);
 }
 
-/* 宿主右侧栏全屏时，底部工作台不该浮在全屏面板前方：全屏面板铺满中心区，
-   工作台凭自身 z-index 叠在上面，既破坏全屏整体感也挡住操作。宿主把全屏态
+/* 宿主右侧栏全屏时，面板不该浮在全屏面板前方：全屏面板铺满中心区，
+   面板凭自身 z-index 叠在上面，既破坏全屏整体感也挡住操作。宿主把全屏态
    暴露在 panel 的 data-sidebar-right-panel="fullscreen"（普通态为 "push"）。
-   用一条 body:has(...) 规则据此视觉收起：只改视觉、不动 store 的 bottomOpen，
-   退出全屏即自动失效，工作台连同原展开状态一起恢复，无需记忆逻辑。
+   用一条 body:has(...) 规则据此视觉收起：只改视觉、不动 store 的 open，
+   退出全屏即自动失效，面板连同原展开状态一起恢复，无需记忆逻辑。
    :has() 在此是安全的——匹配的是宿主的 panel 属性，流式聊天不会改它，浏览器
    的失效集合只在该属性变化时才重算，不像 layout.css 盯 #root 子树的那种用法。 */
-body:has([data-sidebar-right-panel="fullscreen"]) .bottomPanel {
-  transform: translateY(102%);
+body:has([data-sidebar-right-panel="fullscreen"]) .panel {
+  transform: var(--dsh-panel-slide);
   pointer-events: none;
   visibility: hidden;
   transition:
@@ -250,48 +350,55 @@ body:has([data-sidebar-right-panel="fullscreen"]) .bottomPanel {
     visibility 0s linear var(--ds-transition-duration-slow);
 }
 
-/* Height drags write at pointer cadence; easing would detach the edge. */
-.bottomPanel[data-dragging] {
+/* Size drags write at pointer cadence; easing would detach the edge. */
+.panel[data-dragging] {
   transition: none;
 }
 
-/* Layout isolation: panel-internal reflows (tabs, editors, terminals) never
-   leak into the app shell's layout, and the app shell's layout changes
-   never cascade through the panel subtree — the drag stays confined.
-   will-change: transform is only live while a drag is (the body attribute
-   toggles with the drag state), promoting the panels to their own layer
-   without paying the compositing cost at rest. */
-.bottomPanel {
-  contain: layout style;
-}
-
-body[data-dsh-sidebar-dragging] .panel,
-body[data-dsh-sidebar-dragging] .bottomPanel {
+/* will-change is only live while a drag is (the body attribute toggles with
+   the drag state), promoting the panels to their own layer without paying
+   the compositing cost at rest. */
+body[data-dsh-sidebar-dragging] .panel {
   will-change: transform;
 }
 
-/* The bottom panel's height drag: the top edge strip (mirror of the right
-   panel's width strip), centered on the border like the width strip. */
-.bottomResize {
+/* The resize strip: on the edge facing the column (PANEL_SIDE_META.handle),
+   centered on the hairline. */
+.panelResize {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: -4px;
-  height: 8px;
-  cursor: row-resize;
   z-index: 2;
   touch-action: none;
 }
 
-.bottomResizeActive {
+.panelResize[data-handle='left'],
+.panelResize[data-handle='right'] {
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.panelResize[data-handle='top'],
+.panelResize[data-handle='bottom'] {
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.panelResize[data-handle='left'] { left: -4px; }
+.panelResize[data-handle='right'] { right: -4px; }
+.panelResize[data-handle='top'] { top: -4px; }
+.panelResize[data-handle='bottom'] { bottom: -4px; }
+
+.panelResizeActive {
   background: var(--dsw-alias-interactive-bg-hover-accent);
 }
 
-/* The bottom panel's close control: the app's icon-button pattern (28px
-   circle), pinned to the tab strip's right end — one tap collapses the
-   panel. The tab strips below reserve its width so the + menu never hides
-   under it. */
-.bottomClose {
+/* The panel's close control: the app's icon-button pattern (28px circle),
+   pinned to the tab strip's right end — one tap collapses the panel. The
+   tab strips reserve its width so the + menu never hides under it. */
+.panelClose {
   position: absolute;
   top: 3px;
   right: 6px;
@@ -310,16 +417,49 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   flex: none;
 }
 
-.bottomClose:hover:not(:disabled) {
+.panelClose:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 
-/* The bottom panel's tab strips reserve the close control's width at their
-   right end, so the + menu never hides under it. */
-.bottomPanel .tabBar {
+.panel .tabBar {
   padding-right: 40px;
 }
+
+/* Tab-drag edge drop bars: a slim strip on the screen edge of every
+   collapsed or empty panel, live only while a tab is dragged (Sidebar.tsx).
+   Dropping opens that panel and lands the tab in its root pane. */
+.edgeDrop {
+  position: absolute;
+  z-index: 45;
+  pointer-events: auto;
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+  opacity: 0.35;
+  transition: opacity var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+.edgeDropActive {
+  opacity: 0.8;
+}
+
+.edgeDrop[data-dsh-edge-drop='left'],
+.edgeDrop[data-dsh-edge-drop='right'] {
+  top: 0;
+  bottom: 0;
+  width: 12px;
+}
+
+.edgeDrop[data-dsh-edge-drop='top'],
+.edgeDrop[data-dsh-edge-drop='bottom'] {
+  left: 0;
+  right: 0;
+  height: 12px;
+}
+
+.edgeDrop[data-dsh-edge-drop='left'] { left: 0; }
+.edgeDrop[data-dsh-edge-drop='right'] { right: 0; }
+.edgeDrop[data-dsh-edge-drop='top'] { top: 0; }
+.edgeDrop[data-dsh-edge-drop='bottom'] { bottom: 0; }
 
 /* ── Desktop drag-region opt-out ──────────────────────────────────────── */
 
@@ -503,6 +643,170 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   background: transparent;
   outline: 2px dashed var(--dsw-alias-interactive-bg-hover-accent);
   outline-offset: -2px;
+}
+
+/* ── AvalonDock 5-way docking compass ──────────────────────────────────── */
+
+.dockCompass {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dockCompassCross {
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 30px);
+  gap: 4px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.compassArm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+  transition:
+    background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.compassArmActive {
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+
+.compassUp {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.compassLeft {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.compassCenter {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.compassRight {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.compassDown {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* ── Floating workbench window ─────────────────────────────────────────── */
+
+.floatWindow {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: auto;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  box-shadow: var(--dsw-shadow-lv3);
+  overflow: hidden;
+  box-sizing: border-box;
+  contain: style;
+}
+
+.floatWindowDragging {
+  user-select: none;
+}
+
+.floatTitleBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: grab;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+.floatTitleBar:active {
+  cursor: grabbing;
+}
+
+.floatTitle {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.floatActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.floatBody {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.floatHandle {
+  position: absolute;
+  z-index: 9;
+  touch-action: none;
+}
+
+.floatHandleRight {
+  top: 30px;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.floatHandleBottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.floatHandleCorner {
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
 }
 
 .paneContent {
@@ -753,7 +1057,7 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
    absorbing the free space — an equal flex:1 split here would halve the tab
    scrollport for even a tiny toolbar. Content is opaque to the tab strip's
    own layout (the strip reserves the close control's width via
-   .bottomPanel .tabBar's padding-right, so this area never underlaps it). */
+   .panel .tabBar's padding-right, so this area never underlaps it). */
 .tabBarRightActions {
   flex: 0 1 auto;
   min-width: 0;
@@ -2384,7 +2688,7 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
 /* Keyboard focus stays visible on every interactive control (the styling
    policy requires focus visibility; the accent token doubles as the ring). */
 .toggleButton:focus-visible,
-.bottomClose:focus-visible,
+.panelClose:focus-visible,
 .iconButton:focus-visible,
 .tab:focus-visible,
 .tabClose:focus-visible,
@@ -2403,8 +2707,9 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
 
 /* Reduced motion: no slides, fades or color transitions. */
 @media (prefers-reduced-motion: reduce) {
-  .bottomPanel,
-  .bottomPanelHidden,
+  .panel,
+  .panelHidden,
+  .edgeDrop,
   .toggleButton,
   .tab,
   .tabBarPlus,

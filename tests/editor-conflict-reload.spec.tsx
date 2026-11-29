@@ -84,7 +84,7 @@ function setup(viewer: ViewerSpec = CODE_VIEWER): { ctx: Context; store: ReturnT
     get: (name: string) => name === 'betterSidebar' ? service : undefined,
   } as unknown as Context
   ctx.betterSidebar.openTab({ type: 'editor', title: viewer.path.split('/').pop()!, path: viewer.path, id: `editor:${viewer.path}` })
-  const tab = (): SidebarTab => allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+  const tab = (): SidebarTab => allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
     .find(candidate => candidate.path === viewer.path)!
   return { ctx, store, tab }
 }

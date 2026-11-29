@@ -98,7 +98,7 @@ describe('center-column locator (issue #403)', () => {
     expect(resolveCenterColumn(col, options)).toBe(col)
     expect(query).not.toHaveBeenCalled()
 
-    doc.documentElement.style.setProperty('--dsh-sidebar-width', '320px')
+    doc.documentElement.style.setProperty('--dsh-sidebar-right', '320px')
     now = 1
     expect(resolveCenterColumn(col, options)).toBe(col)
     expect(query).toHaveBeenCalledTimes(1)
@@ -180,12 +180,11 @@ function retryTables(): number {
   return [...timers.values()].filter(entry => entry.ms === 1500).length
 }
 
-const bottomElement = document.createElement('div')
-/** 稳定的 ref 对象：每次渲染换新对象会让 useCenterColumn 的 effect 每帧重跑。 */
-const bottomRef = { current: bottomElement }
+/** 稳定的回调：每次渲染换新函数会让 useCenterColumn 的 effect 每帧重跑。 */
+const onMeasure = (): void => {}
 
 function CenterColumnProbe(): ReactElement {
-  useCenterColumn(bottomRef, true)
+  useCenterColumn(onMeasure, true)
   return createElement('div')
 }
 

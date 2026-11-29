@@ -1064,7 +1064,7 @@ test('the bottom workbench opens the plugin terminal (#774) without shadowing th
   await expect
     .poll(
       () => page.evaluate(() => Number.parseFloat(
-        document.documentElement.style.getPropertyValue('--dsh-sidebar-height'),
+        document.documentElement.style.getPropertyValue('--dsh-sidebar-bottom'),
       ) || 0),
       { timeout: 60_000 },
     )

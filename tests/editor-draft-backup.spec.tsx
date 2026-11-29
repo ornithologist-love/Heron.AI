@@ -23,9 +23,6 @@ import { SidebarApiError } from '../src/client/api.ts'
 import { TextEditor } from '../src/client/TextEditor.tsx'
 import { createSidebarStore } from '../src/client/state.ts'
 import type { FileViewerProps } from '../src/client/service.ts'
-import { createBetterSidebarService } from '../src/client/service.ts'
-import { createNativeTabRecords } from '../src/client/native/tab-adapter.tsx'
-import { registerNativeSurface } from '../src/client/native/index.ts'
 import {
   DRAFT_BACKUP_CHARS,
   DRAFT_BACKUP_LIMIT,
@@ -374,49 +371,6 @@ describe('TextEditor draft restore: the mtime the draft was typed against', () =
       expect(fsWrite.mock.calls[1]![3]).toBe(3000)
     } finally {
       mounted.unmount()
-    }
-  })
-})
-
-describe('native tab close', () => {
-  it('flushes a pending draft through the host close hook before the body unmounts', () => {
-    vi.useFakeTimers()
-    const store = createSidebarStore()
-    store.setSession('s1')
-    const service = createBetterSidebarService(store)
-    service.registerTab({ id: 'editor', title: 'Files', component: () => null })
-    const records = createNativeTabRecords()
-    let closeHandler: (() => void) | undefined
-    const tabsRegistry = { register: () => () => {} }
-    const closeHost = {
-      registerCloseHandler: (_kind: string, handler: () => void) => {
-        closeHandler = handler
-        return () => { closeHandler = undefined }
-      },
-    }
-    const ctx = {
-      inject: (_deps: readonly string[], callback: (injected: { get: (name: string) => unknown }) => (() => void) | void) => {
-        const teardown = callback({ get: (name: string) => (name === 'sidebarRight' ? closeHost : tabsRegistry) })
-        return { dispose: () => { if (typeof teardown === 'function') teardown() } }
-      },
-      get: () => tabsRegistry,
-      slots: {
-        inject: (_key: string, callback: () => () => void) => callback(),
-        register: () => () => {},
-      },
-    }
-    const dispose = registerNativeSurface({ ctx: ctx as never, store, service, records })
-    const release = registerDraftSource('s1', '/work/a.ts', () => 'typed just now')
-    try {
-      expect(closeHandler, 'the editor kind registered a close handler').toBeTypeOf('function')
-      // The last keystroke is still inside the throttle window.
-      scheduleDraftBackup('s1', '/work/a.ts')
-      expect(readDraftBackup('s1', '/work/a.ts', 'disk')).toBeNull()
-      closeHandler?.()
-      expect(readDraftBackup('s1', '/work/a.ts', 'disk')).toBe('typed just now')
-    } finally {
-      release()
-      dispose()
     }
   })
 })

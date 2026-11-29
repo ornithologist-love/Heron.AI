@@ -26,7 +26,7 @@ setupReactAct()
 import { TabBar } from '../src/client/TabBar.tsx'
 import { Sidebar } from '../src/client/Sidebar.tsx'
 import { Workbench } from '../src/client/split-pane.tsx'
-import { createSidebarStore, makeDefaultState, type SidebarState, type SidebarTab } from '../src/client/state.ts'
+import { createSidebarStore, makeDefaultState, updatePanel, type SidebarState, type SidebarTab } from '../src/client/state.ts'
 import { createBetterSidebarService } from '../src/client/service.ts'
 
 /** Point the browser-language fallback at Chinese so the menu labels assert. */
@@ -302,9 +302,8 @@ describe('Workbench tab context menu', () => {
   /** Two panes side by side, each with one file tab (the recursive render
    *  path a split workbench takes to its strips). */
   function splitState(): SidebarState {
-    return {
-      ...makeDefaultState(),
-      bottomSplits: {
+    return updatePanel(makeDefaultState(), 'bottom', {
+      tree: {
         kind: 'split',
         id: 'split:1',
         dir: 'row',
@@ -314,7 +313,7 @@ describe('Workbench tab context menu', () => {
           { kind: 'leaf', id: 'pane:2', tabs: [{ id: 't2', type: 'editor', title: 'b.ts', path: '/repo/b.ts' }], active: 't2' },
         ],
       },
-    }
+    })
   }
 
   it('hands every pane strip the shell reveal resolver', () => {
@@ -327,7 +326,7 @@ describe('Workbench tab context menu', () => {
     act(() => {
       root.render(createElement(Workbench, {
         state,
-        tree: state.bottomSplits,
+        tree: state.panels.bottom.tree,
         newTabOptions: [],
         actions: {
           closeTab: () => {},
@@ -376,7 +375,7 @@ describe('Sidebar tab context menu reveal', () => {
     vi.stubGlobal('WebSocket', class { close(): void {} })
     const store = createSidebarStore()
     store.setSession('s1')
-    store.reduce(state => ({ ...state, bottomOpen: true }))
+    store.reduce(state => updatePanel(state, 'bottom', { open: true }))
     const service = createBetterSidebarService(store)
     service.registerTab({ id: 'probe', title: 'Probe', component: () => null })
     service.openTab({ type: 'probe', title: 'probe.ts', path: '/repo/src/probe.ts' })
@@ -402,13 +401,13 @@ describe('Sidebar tab context menu reveal', () => {
     const root: Root = createRoot(container)
     act(() => { root.render(createElement(Sidebar, { ctx: ctx as never, store })) })
     try {
-      const tab = container.querySelector<HTMLElement>('[class*="bottomPanel"] [class*="tabList"] > [class*="tab"]')
+      const tab = container.querySelector<HTMLElement>('[data-dsh-bottom-panel] [class*="tabList"] > [class*="tab"]')
       expect(tab).not.toBeNull()
       act(() => { rightClick(tab!) })
       // The copy is pinned by the TabBar block above (against zh); here the
       // shape and the row's live state are what matter (the shell runs on the
-      // default locale).
-      expect(menuItems()).toHaveLength(MENU_LABELS.length)
+      // default locale and appends "Move to floating window" at the end).
+      expect(menuItems()).toHaveLength(MENU_LABELS.length + 1)
       expect(menuDisabled()[5]).toBe(false)
       await act(async () => { menuItems()[5]!.click() })
       expect(reveal).toHaveBeenCalledTimes(1)

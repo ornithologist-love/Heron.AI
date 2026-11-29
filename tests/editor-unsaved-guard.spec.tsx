@@ -18,15 +18,13 @@ import type { Context } from '../src/context-types.ts'
 import { EditorHost } from '../src/client/EditorHost.tsx'
 import { Sidebar } from '../src/client/Sidebar.tsx'
 import { createBetterSidebarService, type BetterSidebarService, type FileViewerProps } from '../src/client/service.ts'
-import { allLeaves, createSidebarStore, toggleBottomPanel, type SidebarStore } from '../src/client/state.ts'
+import { allLeaves, createSidebarStore, togglePanel, type SidebarStore } from '../src/client/state.ts'
 import {
   clearEditorDirty, confirmDiscardDraft, dirtyCount, editorDirtyRevision,
   isEditorDirty, setEditorDirty, subscribeEditorDirty,
 } from '../src/client/editor-dirty.ts'
 import { clearRetargetedPath, closePathTabs, consumeRetargetedPath, pathTabKey, retargetPathTabs } from '../src/client/tree-mutations.ts'
 import { flushDraftBackups, readDraftBackup, registerDraftSource, scheduleDraftBackup } from '../src/client/editor-draft-backup.ts'
-import { createNativeSurface } from '../src/client/native/surface.ts'
-import { createNativeTabRecords } from '../src/client/native/tab-adapter.tsx'
 
 setupReactAct()
 
@@ -98,7 +96,7 @@ function mountSidebarWithEditor(): Mounted {
   store.setSession(sessionId)
   // The plugin's own workbench hosts its tabs; without the panel open the tab
   // strip (and its close button) is not rendered at all.
-  store.reduce(toggleBottomPanel)
+  store.reduce(s => togglePanel(s, 'bottom'))
   const localeSnapshot = { active: 'en' }
   // The session-list snapshot never carried a current-session field: the shell
   // binds its per-session state to the native surface's mounted seat.
@@ -142,7 +140,7 @@ function openTabIds(store: SidebarStore): string[] {
   if (state === undefined) return []
   // The plugin's tabs live in its own bottom workbench (the main column
   // belongs to DSH's native right sidebar).
-  return allLeaves(state.bottomSplits).flatMap(leaf => leaf.tabs).map(tab => tab.id)
+  return allLeaves(state.panels.bottom.tree).flatMap(leaf => leaf.tabs).map(tab => tab.id)
 }
 
 beforeEach(() => {
@@ -303,62 +301,19 @@ describe('tree close-on-delete', () => {
 })
 
 describe('tree rename/delete reconciliation', () => {
-  /**
-   * A session with the editor type registered and a real native surface
-   * installed on the service, exactly like the client half does. Native tabs are
-   * the DEFAULT place a file opens (with a native surface installed, `openTab`
-   * never touches the bottom splits), so a reconciliation that only walked
-   * `bottomSplits` skipped the tabs the user actually has open.
-   */
-  function mountNativeSession(): {
+  function mountSession(): {
     store: ReturnType<typeof createSidebarStore>
     service: BetterSidebarService
-    records: ReturnType<typeof createNativeTabRecords>
-    close: ReturnType<typeof vi.fn>
     context: Context
   } {
-    const close = vi.fn()
-    const controller = {
-      openTab: () => {}, openResource: () => {}, close, focus: () => {},
-      mounted: { getSnapshot: () => 'native-scope', subscribe: () => () => {} },
-      openTabIn: () => {}, openResourceIn: () => {}, closeIn: () => {},
-    }
-    const records = createNativeTabRecords()
-    const surfaceCtx = {
-      get: (name: string) => (name === 'sidebarRight' ? controller : undefined),
-      sessions: { list: { subscribe: () => () => {}, getSnapshot: () => ({}) } },
-    }
     const store = createSidebarStore()
     const service = createBetterSidebarService(store)
     service.registerTab({ id: 'editor', title: 'Files', dedupeKey: (tab) => tab.path, component: () => null })
-    service.setSurface(createNativeSurface(surfaceCtx as never, records))
     store.setSession('native-scope')
     const context = { betterSidebar: service, get: (name: string) => name === 'betterSidebar' ? service : undefined } as unknown as Context
-    return { store, service, records, close, context }
+    return { store, service, context }
   }
 
-  /** One editor record bound to a file, as a native open would mint it. The
-   *  title defaults to the file name, i.e. what an open derives on its own. */
-  const openNativeFile = (
-    records: ReturnType<typeof createNativeTabRecords>,
-    id: string,
-    path: string,
-    seat: { sessionId?: string; cwd?: string; title?: string } = {},
-  ): void => {
-    const sessionId = seat.sessionId ?? 'native-scope'
-    records.ensure({
-      sessionId,
-      id,
-      kind: 'editor',
-      title: seat.title ?? path.slice(path.lastIndexOf('/') + 1),
-      params: { path },
-      scope: seat.cwd === undefined ? { sessionId } : { sessionId, cwd: seat.cwd },
-    })
-  }
-
-  // Both registries are module-level: a leaked draft would break the
-  // neighbouring suites' counts, and a leftover retarget marker would suppress
-  // a later test's load.
   const TEST_IDS = ['tab1', 'tab2', 'tab3', 'tab4', 'tab5']
   const TEST_SEATS = ['native-scope', 'other-scope']
   const resetModuleRegistries = (): void => {
@@ -370,17 +325,14 @@ describe('tree rename/delete reconciliation', () => {
   beforeEach(resetModuleRegistries)
   afterEach(resetModuleRegistries)
 
-  it('retargets a native tab when the FILE it shows is renamed', () => {
-    const { store, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab1', '/ws/dir/a.ts')
+  it('retargets a right-panel tab when the FILE it shows is renamed', () => {
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab1', title: 'a.ts', path: '/ws/dir/a.ts', target: 'right' })
 
     retargetPathTabs(context, store, '/ws/dir/a.ts', '/ws/dir/b.ts')
 
-    expect(records.get('native-scope', 'tab1')?.tab).toMatchObject({ path: '/ws/dir/b.ts', title: 'b.ts' })
-    // The move is announced for the editor, which keeps its document (and any
-    // unsaved draft) instead of reloading the new name. Each announcement is
-    // claimed once — a second claim of the same move reports false, and so does
-    // a move this tab was never told about.
+    const rightTabs = allLeaves(store.getSnapshot().state!.panels.right.tree).flatMap(leaf => leaf.tabs)
+    expect(rightTabs.find(t => t.id === 'tab1')).toMatchObject({ path: '/ws/dir/b.ts', title: 'b.ts' })
     const key = pathTabKey('native-scope', 'tab1')
     expect(consumeRetargetedPath(key, '/ws/dir/a.ts', '/ws/dir/b.ts')).toBe(true)
     expect(consumeRetargetedPath(key, '/ws/dir/a.ts', '/ws/dir/b.ts')).toBe(false)
@@ -388,61 +340,27 @@ describe('tree rename/delete reconciliation', () => {
   })
 
   it('follows the new name in the title only when the title CAME from the name', () => {
-    // The host's agent-opens push carries a title of its own (the model asked
-    // for that file by a label it chose: `use-host-feeds` → `openFile(scope,
-    // path, title)`), and a consumer plugin may label a page itself. A rename
-    // carries along the title the opener DERIVED from the file name — the
-    // basename — and leaves a chosen one as it is. Both tab spaces obey it.
-    const { store, service, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab1', '/ws/a.ts')
-    openNativeFile(records, 'tab2', '/ws/a.ts', { title: 'Plan draft' })
-    service.openTab({ type: 'editor', title: 'Plan draft', path: '/ws/a.ts', target: 'bottom' })
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab1', title: 'a.ts', path: '/ws/a.ts', target: 'right' })
+    service.openTab({ type: 'editor', id: 'tab2', title: 'Plan draft', path: '/ws/a2.ts', target: 'bottom' })
+
+    retargetPathTabs(context, store, '/ws/a.ts', '/ws/b.ts')
+    retargetPathTabs(context, store, '/ws/a2.ts', '/ws/b2.ts')
+
+    const rightTab = allLeaves(store.getSnapshot().state!.panels.right.tree).flatMap(leaf => leaf.tabs).find(t => t.id === 'tab1')
+    expect(rightTab).toMatchObject({ path: '/ws/b.ts', title: 'b.ts' })
+    const bottom = allLeaves(store.getSnapshot().state!.panels.bottom.tree)
+      .flatMap(leaf => leaf.tabs).find(tab => tab.id === 'tab2')
+    expect(bottom).toMatchObject({ path: '/ws/b2.ts', title: 'Plan draft' })
+  })
+
+  it('keeps one session\'s pending move when another session clears its own', () => {
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab1', title: 'a.ts', path: '/ws/a.ts', target: 'right' })
+    service.openTab({ type: 'editor', id: 'tab1', title: 'a.ts', path: '/ws/a.ts', target: 'right' }, { sessionId: 'other-scope' })
 
     retargetPathTabs(context, store, '/ws/a.ts', '/ws/b.ts')
 
-    // Derived: the chip follows the file…
-    expect(records.get('native-scope', 'tab1')?.tab).toMatchObject({ path: '/ws/b.ts', title: 'b.ts' })
-    // …authored: the path moves, the label stays.
-    expect(records.get('native-scope', 'tab2')?.tab).toMatchObject({ path: '/ws/b.ts', title: 'Plan draft' })
-    const bottom = allLeaves(store.getSnapshot().state!.bottomSplits)
-      .flatMap(leaf => leaf.tabs).find(tab => tab.path !== undefined)
-    expect(bottom).toMatchObject({ path: '/ws/b.ts', title: 'Plan draft' })
-  })
-
-  it('retargets a tab opened from a CHAT LINK (its address stores a workspace-relative path)', () => {
-    // `fileAddressFor` spells a path inside the workspace relatively, so a tab
-    // opened from chat holds `src/a.ts` while the tree renames by absolute path.
-    // Comparing the two raw skipped exactly those tabs — the default way a file
-    // reaches this column — and left them bound to the name the user had just
-    // renamed away.
-    const { store, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab2', 'src/a.ts', { cwd: '/ws' })
-
-    retargetPathTabs(context, store, '/ws/src/a.ts', '/ws/src/b.ts')
-
-    // The tab follows to the new name, spelled absolutely now: `fs.write`
-    // resolves either spelling, and the record keeps the host's address until
-    // the host navigates it again.
-    expect(records.get('native-scope', 'tab2')?.tab.path).toBe('/ws/src/b.ts')
-    // The announcement carries the tab's OWN old spelling — what its editor
-    // compares against.
-    expect(consumeRetargetedPath(pathTabKey('native-scope', 'tab2'), 'src/a.ts', '/ws/src/b.ts')).toBe(true)
-  })
-
-  it('keeps one seat\'s pending move when another seat clears its own (native ids restart per session)', () => {
-    // `tab1` names a tab in EVERY conversation, so a rename reaches two seats at
-    // once. Keyed by the id alone they shared one marker: whichever editor ran
-    // its effect first (even one whose own path did not move — it clears what it
-    // finds) wiped the other's pending move, and that editor reloaded the
-    // renamed file with the draft this mechanism exists to protect.
-    const { store, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab1', '/ws/a.ts')
-    openNativeFile(records, 'tab1', '/ws/a.ts', { sessionId: 'other-scope' })
-
-    retargetPathTabs(context, store, '/ws/a.ts', '/ws/b.ts')
-
-    expect(records.get('native-scope', 'tab1')?.tab.path).toBe('/ws/b.ts')
-    expect(records.get('other-scope', 'tab1')?.tab.path).toBe('/ws/b.ts')
     const here = pathTabKey('native-scope', 'tab1')
     const there = pathTabKey('other-scope', 'tab1')
     clearRetargetedPath(here)
@@ -455,7 +373,7 @@ describe('tree rename/delete reconciliation', () => {
     try {
       await act(async () => { await Promise.resolve() })
       const readsBefore = fsRead.mock.calls.length
-      const tabOf = (): { id: string; path?: string } => allLeaves(mounted.store.getSnapshot().state!.bottomSplits)
+      const tabOf = (): { id: string; path?: string } => allLeaves(mounted.store.getSnapshot().state!.panels.bottom.tree)
         .flatMap(leaf => leaf.tabs).find(candidate => candidate.path !== undefined)!
       const id = tabOf().id
       expect(isEditorDirty(id)).toBe(true)
@@ -466,10 +384,7 @@ describe('tree rename/delete reconciliation', () => {
       act(() => { retargetPathTabs(context, mounted.store, '/tmp/a.ts', '/tmp/b.ts') })
       await act(async () => { await Promise.resolve() })
 
-      // The tab follows the file…
       expect(tabOf().path).toBe('/tmp/b.ts')
-      // …without re-reading it: a reload would replace the document with the
-      // same bytes and drop the draft, which lives only in the editor.
       expect(fsRead.mock.calls.length).toBe(readsBefore)
       expect(isEditorDirty(id)).toBe(true)
     } finally {
@@ -477,73 +392,56 @@ describe('tree rename/delete reconciliation', () => {
     }
   })
 
-  it('retargets the SUBTREE when a directory is renamed (both tab spaces)', () => {
-    const { store, service, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab2', '/ws/dir/deep/a.ts')
-    // …and one in the bottom workbench (`target: 'bottom'` is the one open that
-    // stays in the plugin's own layout), which the old code DID walk but only
-    // for an exact path match.
-    service.openTab({ type: 'editor', title: 'c.ts', path: '/ws/dir/c.ts', target: 'bottom' })
-    const before = records.get('native-scope', 'tab2')?.tab.path
+  it('retargets the SUBTREE when a directory is renamed (both panels)', () => {
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab2', title: 'a.ts', path: '/ws/dir/deep/a.ts', target: 'right' })
+    service.openTab({ type: 'editor', id: 'tab3', title: 'c.ts', path: '/ws/dir/c.ts', target: 'bottom' })
 
     retargetPathTabs(context, store, '/ws/dir', '/ws/renamed')
 
-    expect(before).toBe('/ws/dir/deep/a.ts')
-    expect(records.get('native-scope', 'tab2')?.tab.path).toBe('/ws/renamed/deep/a.ts')
-    const bottom = allLeaves(store.getSnapshot().state!.bottomSplits)
-      .flatMap(leaf => leaf.tabs).find(tab => tab.path !== undefined)
+    const right = allLeaves(store.getSnapshot().state!.panels.right.tree).flatMap(leaf => leaf.tabs).find(tab => tab.id === 'tab2')
+    expect(right?.path).toBe('/ws/renamed/deep/a.ts')
+    const bottom = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs).find(tab => tab.id === 'tab3')
     expect(bottom?.path).toBe('/ws/renamed/c.ts')
   })
 
-  it('closes a native tab when its FILE is deleted, asking first when dirty', () => {
+  it('closes a right-panel tab when its FILE is deleted, asking first when dirty', () => {
     const confirmSpy = vi.fn().mockReturnValue(false)
     vi.stubGlobal('confirm', confirmSpy)
-    const { store, records, close, context } = mountNativeSession()
-    openNativeFile(records, 'tab3', '/ws/a.ts')
-    // The editor host registers the draft under the NATIVE tab id.
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab3', title: 'a.ts', path: '/ws/a.ts', target: 'right' })
     setEditorDirty('tab3', true, 'native-scope', '/ws/a.ts')
 
     closePathTabs(context, store, '/ws/a.ts', 'discard?')
     expect(confirmSpy).toHaveBeenCalledWith('discard?')
-    expect(records.has('native-scope', 'tab3')).toBe(true)
-    expect(close).not.toHaveBeenCalled()
+    expect(store.tabOpen('native-scope', 'tab3')).toBe(true)
 
     confirmSpy.mockReturnValue(true)
     closePathTabs(context, store, '/ws/a.ts', 'discard?')
-    expect(records.has('native-scope', 'tab3')).toBe(false)
-    // The host's own tab really closes too (the record alone would leave an
-    // empty pane behind).
-    expect(close).toHaveBeenCalledWith('tab3')
+    expect(store.tabOpen('native-scope', 'tab3')).toBe(false)
   })
 
-  it('closes native tabs under a deleted DIRECTORY', () => {
-    const { store, records, context } = mountNativeSession()
-    openNativeFile(records, 'tab4', '/ws/dir/deep/a.ts')
-    openNativeFile(records, 'tab5', '/ws/other.ts')
+  it('closes tabs under a deleted DIRECTORY across panels', () => {
+    const { store, service, context } = mountSession()
+    service.openTab({ type: 'editor', id: 'tab4', title: 'a.ts', path: '/ws/dir/deep/a.ts', target: 'right' })
+    service.openTab({ type: 'editor', id: 'tab5', title: 'other.ts', path: '/ws/other.ts', target: 'right' })
 
     closePathTabs(context, store, '/ws/dir', 'discard?')
 
-    expect(records.has('native-scope', 'tab4')).toBe(false)
-    expect(records.has('native-scope', 'tab5')).toBe(true)
+    expect(store.tabOpen('native-scope', 'tab4')).toBe(false)
+    expect(store.tabOpen('native-scope', 'tab5')).toBe(true)
   })
 
-  /** The file paths one session's bottom workbench has open (tree order). */
   const bottomPaths = (store: SidebarStore, sessionId: string): string[] => {
     const state = store.getSessionStates().get(sessionId)
     if (state === undefined) return []
-    return allLeaves(state.bottomSplits)
+    return allLeaves(state.panels.bottom.tree)
       .flatMap(leaf => leaf.tabs)
       .flatMap(tab => (tab.path === undefined ? [] : [tab.path]))
   }
 
   it('retargets a BACKGROUND session\'s bottom-workbench page (every cached session is walked)', () => {
-    // The bottom workbench is per session, and a file can live there on purpose
-    // (`target: 'bottom'`) or in a layout persisted back when files landed in
-    // the workbench. The reconciliation used to read the ACTIVE session's state
-    // alone, so a background conversation's page kept the old path and its next
-    // save recreated the renamed-away file — the same data problem, one
-    // conversation over.
-    const { store, service, context } = mountNativeSession()
+    const { store, service, context } = mountSession()
     service.openTab(
       { type: 'editor', title: 'a.ts', path: '/ws/a.ts', target: 'bottom' },
       { sessionId: 'other-scope' },
@@ -553,10 +451,7 @@ describe('tree rename/delete reconciliation', () => {
 
     retargetPathTabs(context, store, '/ws/a.ts', '/ws/b.ts')
 
-    // The page follows the file in ITS session…
     expect(bottomPaths(store, 'other-scope')).toEqual(['/ws/b.ts'])
-    // …while the session on screen is neither written to nor re-published: a
-    // targeted write never touches the snapshot the shell renders from.
     expect(store.getSnapshot().sessionId).toBe('native-scope')
     expect(bottomPaths(store, 'native-scope')).toEqual([])
   })
@@ -564,16 +459,13 @@ describe('tree rename/delete reconciliation', () => {
   it('closes a BACKGROUND session\'s page on delete, asking about ITS draft', () => {
     const confirmSpy = vi.fn().mockReturnValue(true)
     vi.stubGlobal('confirm', confirmSpy)
-    const { store, service, context } = mountNativeSession()
+    const { store, service, context } = mountSession()
     service.openTab(
       { type: 'editor', title: 'a.ts', path: '/ws/a.ts', target: 'bottom' },
       { sessionId: 'other-scope' },
     )
-    const row = allLeaves(store.getSessionStates().get('other-scope')!.bottomSplits)
+    const row = allLeaves(store.getSessionStates().get('other-scope')!.panels.bottom.tree)
       .flatMap(leaf => leaf.tabs).find(tab => tab.path === '/ws/a.ts')!
-    // The editor behind that page registered its draft in ITS session, so the
-    // question has to be asked there — read against the active session the
-    // record would not be found and the tab would close unprompted.
     setEditorDirty(row.id, true, 'other-scope', '/ws/a.ts')
 
     closePathTabs(context, store, '/ws/a.ts', 'discard?')
@@ -593,7 +485,7 @@ describe('EditorHost dirty registration', () => {
     store.setSession('editor-host-dirty')
     const ctx = { betterSidebar: service, get: (name: string) => name === 'betterSidebar' ? service : undefined } as unknown as Context
     service.openTab({ type: 'editor', title: 'a.ts', path: '/tmp/a.ts', id: 'editor:/tmp/a.ts' })
-    const tab = allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs)
+    const tab = allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
       .find(candidate => candidate.path === '/tmp/a.ts')!
     const mounted = renderRoot(createElement(EditorHost, {
       ctx, store, scope: { sessionId: 'editor-host-dirty' }, tab,

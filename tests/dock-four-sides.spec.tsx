@@ -1,0 +1,341 @@
+/**
+ * ADE Dock Step 2: four data-driven Panels (`PANEL_SIDES`).
+ *
+ * Contracts pinned here:
+ * - `moveTabBetweenTrees` moves a tab between ANY two sides — center merge,
+ *   each edge split, and `{ side }` (the edge drop bar: land in the side's
+ *   root pane and open it) — with emptied panes reclaimed in the source.
+ * - Persisted layouts from before Step 2 (flat `right*` / `bottom*` fields)
+ *   migrate into `panels`; missing sides get a closed empty panel; the store
+ *   writes only the `panels` shape back.
+ * - Panel sizes clamp through `PANEL_SIDE_META` (min) and the axis reserve
+ *   (max) against the viewport.
+ * - `TabLifecycleHost` keeps a tab's component instance and DOM node alive
+ *   while it tours all four panels.
+ * - A tab drag shows an edge drop bar for every collapsed / empty panel;
+ *   dropping on it opens that panel with the tab in its root pane.
+ */
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createElement, useEffect, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react-dom/test-utils'
+import { setupReactAct } from './test-utils.ts'
+import { Sidebar } from '../src/client/Sidebar.tsx'
+import {
+  PANEL_SIDES,
+  PANEL_SIDE_META,
+  allLeaves,
+  createSidebarStore,
+  makeDefaultState,
+  moveTabToEdge,
+  openTabInPanel,
+  sanitizeState,
+  setPanelSize,
+  stateLeafWithTab,
+  type DropZone,
+  type PanelSide,
+  type SidebarState,
+  type SidebarTab,
+} from '../src/client/state.ts'
+import { PANEL_AXES, clampPanelSize, moveTabBetweenTrees, panelMaxSize } from '../src/client/dock/panel-state.ts'
+import { TAB_DRAG_TYPE, serializeDrag } from '../src/client/TabBar.tsx'
+import { createBetterSidebarService } from '../src/client/service.ts'
+
+setupReactAct()
+
+class FakeWebSocket {
+  close = (): void => {}
+  constructor(_url: string) {}
+}
+
+const tab = (id: string): SidebarTab => ({ id, type: 'editor', title: id })
+const rootPane = (state: SidebarState, side: PanelSide): string => allLeaves(state.panels[side].tree)[0]!.id
+const tabsOf = (state: SidebarState, side: PanelSide): string[][] =>
+  allLeaves(state.panels[side].tree).map(leaf => leaf.tabs.map(t => t.id))
+
+/** Every ordered pair of distinct sides. */
+const SIDE_PAIRS = PANEL_SIDES.flatMap(from => PANEL_SIDES.filter(to => to !== from).map(to => [from, to] as const))
+
+describe('moveTabBetweenTrees across the four sides', () => {
+  it.each(SIDE_PAIRS)('%s → %s: center merge opens the target and reclaims nothing else', (from, to) => {
+    let s = makeDefaultState()
+    s = openTabInPanel(s, from, tab('moved'))
+    s = openTabInPanel(s, from, tab('stays'))
+    s = openTabInPanel(s, to, tab('host'))
+    s = { ...s, panels: { ...s.panels, [to]: { ...s.panels[to], open: false } } }
+    const after = moveTabToEdge(s, rootPane(s, from), 'moved', rootPane(s, to), 'center')
+    expect(tabsOf(after, from)).toEqual([['stays']])
+    expect(tabsOf(after, to)).toEqual([['host', 'moved']])
+    expect(after.panels[to].open).toBe(true)
+    expect(after.activePane).toBe(rootPane(s, to))
+    // Untouched sides keep their exact object identity.
+    for (const other of PANEL_SIDES) {
+      if (other !== from && other !== to) expect(after.panels[other]).toBe(s.panels[other])
+    }
+  })
+
+  const EDGES: ReadonlyArray<readonly [Exclude<DropZone, 'center'>, 'row' | 'col', number]> = [
+    ['left', 'row', 0],
+    ['right', 'row', 1],
+    ['up', 'col', 0],
+    ['down', 'col', 1],
+  ]
+
+  it.each(SIDE_PAIRS)('%s → %s: every edge splits the target pane on the right axis', (from, to) => {
+    for (const [zone, dir, index] of EDGES) {
+      let s = makeDefaultState()
+      s = openTabInPanel(s, from, tab('moved'))
+      s = openTabInPanel(s, to, tab('host'))
+      const after = moveTabToEdge(s, rootPane(s, from), 'moved', rootPane(s, to), zone)
+      const tree = after.panels[to].tree
+      expect(tree.kind).toBe('split')
+      if (tree.kind !== 'split') continue
+      expect(tree.dir).toBe(dir)
+      const fresh = tree.children[index]!
+      expect(fresh.kind === 'leaf' && fresh.tabs.map(t => t.id)).toEqual(['moved'])
+      expect(after.activePane).toBe(fresh.id)
+      // The source's only pane emptied: it stays as the root's empty leaf.
+      expect(tabsOf(after, from)).toEqual([[]])
+    }
+  })
+
+  it.each(SIDE_PAIRS)('%s → %s: { side } lands in the root pane of a collapsed, empty panel', (from, to) => {
+    let s = makeDefaultState()
+    s = openTabInPanel(s, from, tab('moved'))
+    expect(s.panels[to].open).toBe(false)
+    const outcome = moveTabBetweenTrees(s.panels, rootPane(s, from), 'moved', { side: to }, 'center')
+    expect(outcome).toBeDefined()
+    expect(outcome!.panels[to].open).toBe(true)
+    expect(allLeaves(outcome!.panels[to].tree).map(leaf => leaf.tabs.map(t => t.id))).toEqual([['moved']])
+    expect(outcome!.activePane).toBe(rootPane(s, to))
+  })
+
+  it('reclaims a split pane emptied by a cross-side move', () => {
+    let s = makeDefaultState()
+    s = openTabInPanel(s, 'left', tab('a'))
+    s = openTabInPanel(s, 'left', tab('b'))
+    s = moveTabToEdge(s, rootPane(s, 'left'), 'b', rootPane(s, 'left'), 'down')
+    expect(allLeaves(s.panels.left.tree)).toHaveLength(2)
+    const lower = allLeaves(s.panels.left.tree)[1]!.id
+    s = moveTabToEdge(s, lower, 'b', { side: 'top' }, 'center')
+    expect(s.panels.left.tree.kind).toBe('leaf')
+    expect(tabsOf(s, 'left')).toEqual([['a']])
+    expect(tabsOf(s, 'top')).toEqual([['b']])
+  })
+
+  it('rejects an unknown tab or target pane without touching state', () => {
+    const s = openTabInPanel(makeDefaultState(), 'top', tab('a'))
+    expect(moveTabToEdge(s, rootPane(s, 'top'), 'ghost', { side: 'left' }, 'center')).toBe(s)
+    expect(moveTabToEdge(s, rootPane(s, 'top'), 'a', 'pane:ghost', 'center')).toBe(s)
+  })
+})
+
+describe('persisted state migration', () => {
+  const legacy = {
+    nextBrowser: 3,
+    activePane: 'pane:7',
+    expanded: ['/w/src'],
+    rightOpen: true,
+    rightWidth: 500,
+    rightSplits: { kind: 'leaf', id: 'pane:7', active: 'r1', tabs: [tab('r1')] },
+    bottomOpen: false,
+    bottomHeight: 260,
+    bottomSplits: { kind: 'leaf', id: 'pane:8', active: 'b1', tabs: [tab('b1')] },
+  }
+
+  it('reads the pre-Step-2 flat right / bottom fields into panels', () => {
+    const s = sanitizeState(legacy)!
+    expect(s.panels.right).toMatchObject({ side: 'right', open: true, size: 500 })
+    expect(s.panels.bottom).toMatchObject({ side: 'bottom', open: false, size: 260 })
+    expect(tabsOf(s, 'right')).toEqual([['r1']])
+    expect(tabsOf(s, 'bottom')).toEqual([['b1']])
+    expect(s.activePane).toBe('pane:7')
+    expect(s.nextBrowser).toBe(3)
+  })
+
+  it('fills the sides the old shape never had with closed empty panels', () => {
+    const s = sanitizeState(legacy)!
+    for (const side of ['left', 'top'] as const) {
+      expect(s.panels[side]).toMatchObject({ side, open: false, size: PANEL_SIDE_META[side].defaultSize })
+      expect(tabsOf(s, side)).toEqual([[]])
+    }
+    // Every pane id is unique across all four sides.
+    const ids = PANEL_SIDES.flatMap(side => allLeaves(s.panels[side].tree).map(leaf => leaf.id))
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('round-trips the new shape and lets a panels entry win over a stale flat field', () => {
+    const fresh = openTabInPanel(makeDefaultState(), 'left', tab('l1'))
+    const round = sanitizeState(JSON.parse(JSON.stringify(fresh)))!
+    expect(round).toEqual(fresh)
+    const mixed = sanitizeState({ ...JSON.parse(JSON.stringify(fresh)), bottomOpen: true, bottomHeight: 999 })!
+    expect(mixed.panels.bottom).toEqual(fresh.panels.bottom)
+  })
+
+  it('writes only the panels shape back to storage', () => {
+    const storage = new Map<string, string>([['dsh-sidebar:v1:s1', JSON.stringify(legacy)]])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value) },
+      removeItem: (key: string) => { storage.delete(key) },
+    })
+    vi.useFakeTimers()
+    try {
+      const store = createSidebarStore()
+      store.setSession('s1')
+      store.reduce(s => setPanelSize(s, 'top', 300))
+      vi.runAllTimers()
+      const written = JSON.parse(storage.get('dsh-sidebar:v1:s1')!) as Record<string, unknown>
+      for (const flat of ['rightOpen', 'rightWidth', 'rightSplits', 'bottomOpen', 'bottomHeight', 'bottomSplits']) {
+        expect(written).not.toHaveProperty(flat)
+      }
+      expect(Object.keys(written.panels as object).sort()).toEqual([...PANEL_SIDES].sort())
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('PANEL_SIDE_META drives size clamping', () => {
+  const viewport = { width: 1200, height: 800 }
+
+  it.each(PANEL_SIDES)('clamps %s between its META min and the axis reserve', (side) => {
+    const meta = PANEL_SIDE_META[side]
+    const axis = PANEL_AXES[meta.axis]
+    expect(clampPanelSize(side, 1, viewport)).toBe(meta.minSize)
+    expect(clampPanelSize(side, 100_000, viewport)).toBe(viewport[axis.viewport] - axis.reserve)
+    expect(clampPanelSize(side, meta.minSize + 10.4, viewport)).toBe(meta.minSize + 10)
+    expect(clampPanelSize(side, Number.NaN, viewport)).toBe(meta.defaultSize)
+    // A viewport smaller than the reserve never caps below the min.
+    expect(panelMaxSize(side, { width: 10, height: 10 })).toBe(meta.minSize)
+  })
+
+  it('setPanelSize and sanitizeState route through the same clamp', () => {
+    vi.stubGlobal('window', Object.assign(window, { innerWidth: 1200, innerHeight: 800 }))
+    for (const side of PANEL_SIDES) {
+      expect(setPanelSize(makeDefaultState(), side, 100_000).panels[side].size)
+        .toBe(clampPanelSize(side, 100_000, { width: 1200, height: 800 }))
+      const raw = JSON.parse(JSON.stringify(makeDefaultState()))
+      raw.panels[side].size = 1
+      expect(sanitizeState(raw)!.panels[side].size).toBe(PANEL_SIDE_META[side].minSize)
+    }
+  })
+})
+
+describe('Sidebar shell across four sides', () => {
+  const roots: Array<() => void> = []
+
+  afterEach(() => {
+    while (roots.length > 0) roots.pop()!()
+    document.body.innerHTML = ''
+    localStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  function mount(sessionId: string) {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const store = createSidebarStore()
+    const service = createBetterSidebarService(store)
+    store.setSession(sessionId)
+    const localeSnapshot = { active: 'en' }
+    const sessionsSnapshot = { byId: { [sessionId]: { id: sessionId, cwd: '/tmp' } } }
+    const mounted = { getSnapshot: () => sessionId, subscribe: () => () => {} }
+    const ctx = {
+      locale: { subscribe: () => () => {}, getSnapshot: () => localeSnapshot },
+      sessions: { list: { subscribe: () => () => {}, getSnapshot: () => sessionsSnapshot } },
+      betterSidebar: service,
+      get: (name: string) => (name === 'betterSidebar' ? service : name === 'sidebarRight' ? { mounted } : undefined),
+    }
+    const root: Root = createRoot(container)
+    act(() => { root.render(createElement(Sidebar, { ctx: ctx as never, store })) })
+    roots.push(() => {
+      act(() => { root.unmount() })
+      container.remove()
+    })
+    return { container, store, service }
+  }
+
+  it('renders one panel per side and pushes each side through its META variable', () => {
+    const { container, store } = mount('four-sides-render')
+    for (const side of PANEL_SIDES) {
+      expect(container.querySelector(`[data-dsh-panel="${side}"]`)).not.toBeNull()
+      expect(document.documentElement.style.getPropertyValue(PANEL_SIDE_META[side].cssVar)).toBe('0px')
+    }
+    act(() => { store.reduce(s => openTabInPanel(s, 'left', tab('l'))) })
+    act(() => { store.reduce(s => openTabInPanel(s, 'top', tab('t'))) })
+    expect(document.documentElement.style.getPropertyValue(PANEL_SIDE_META.left.cssVar))
+      .toBe(`${PANEL_SIDE_META.left.defaultSize}px`)
+    expect(document.documentElement.style.getPropertyValue(PANEL_SIDE_META.top.cssVar))
+      .toBe(`${PANEL_SIDE_META.top.defaultSize}px`)
+  })
+
+  it('keeps one component instance and DOM node while a tab tours all four panels', () => {
+    const { container, store, service } = mount('four-sides-lifecycle')
+    let mounts = 0
+    let unmounts = 0
+    function Probe(props: { tab: SidebarTab }) {
+      const [count, setCount] = useState(0)
+      useEffect(() => {
+        mounts += 1
+        return () => { unmounts += 1 }
+      }, [])
+      return createElement('button', {
+        type: 'button',
+        'data-testid': `probe-${props.tab.id}`,
+        onClick: () => setCount(c => c + 1),
+      }, `count:${count}`)
+    }
+    service.registerTab({ id: 'probe', title: 'Probe', component: Probe })
+    act(() => { service.openTab({ type: 'probe', id: 'p1', title: 'P1', target: 'left' }) })
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="probe-p1"]')!
+    act(() => { button.click() })
+    expect(button.textContent).toBe('count:1')
+
+    const tour: Array<readonly [PanelSide, DropZone]> = [
+      ['top', 'center'], ['right', 'down'], ['bottom', 'left'], ['left', 'center'], ['top', 'up'],
+    ]
+    for (const [to, zone] of tour) {
+      act(() => {
+        store.reduce(s => moveTabToEdge(s, stateLeafWithTab(s, 'p1')!.leaf.id, 'p1', { side: to }, zone))
+      })
+      const panel = container.querySelector(`[data-dsh-panel="${to}"]`)!
+      expect(panel.querySelector('[data-testid="probe-p1"]')).toBe(button)
+      expect(button.textContent).toBe('count:1')
+    }
+    expect(mounts).toBe(1)
+    expect(unmounts).toBe(0)
+    act(() => { service.closeTab('p1') })
+    expect(unmounts).toBe(1)
+  })
+
+  it('offers edge drop bars for collapsed / empty panels while a tab drags, and drops into the side root', () => {
+    const { container, store } = mount('four-sides-edge-drop')
+    act(() => { store.reduce(s => openTabInPanel(s, 'bottom', tab('dragged'))) })
+    expect(container.querySelector('[data-dsh-edge-drop]')).toBeNull()
+
+    const payload = serializeDrag({ tabId: 'dragged', paneId: rootPane(store.getSnapshot().state!, 'bottom') })
+    const dataTransfer = {
+      types: [TAB_DRAG_TYPE],
+      getData: (type: string) => (type === TAB_DRAG_TYPE ? payload : ''),
+      setData: () => {},
+      dropEffect: 'move',
+    }
+    const dragEvent = (type: string): Event => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })
+    act(() => { window.dispatchEvent(dragEvent('dragstart')) })
+    // Bottom is open and holds the tab: no bar there. The three others are collapsed.
+    const bars = [...container.querySelectorAll<HTMLElement>('[data-dsh-edge-drop]')].map(bar => bar.dataset.dshEdgeDrop)
+    expect(bars.sort()).toEqual(['left', 'right', 'top'])
+
+    const topBar = container.querySelector<HTMLElement>('[data-dsh-edge-drop="top"]')!
+    act(() => { topBar.dispatchEvent(dragEvent('drop')) })
+    const state = store.getSnapshot().state!
+    expect(state.panels.top.open).toBe(true)
+    expect(tabsOf(state, 'top')).toEqual([['dragged']])
+    expect(tabsOf(state, 'bottom')).toEqual([[]])
+    expect(container.querySelector('[data-dsh-edge-drop]')).toBeNull()
+  })
+})

@@ -4,10 +4,8 @@
  * Three contracts are pinned here, in the order they break:
  *
  * 1. CARRIER SURFACE: `terminal-bottom` is `bottomOnly`, so it is offered in
- *    the plugin's own + menu, never registered as a native right-Sidebar tab
- *    type, and an `openTab` that asked for the right column still lands in the
- *    bottom workbench. (DSH's own right Sidebar owns one `terminal` entry;
- *    a second capsule is the shadowing the mount lane pins as absent.)
+ *    the plugin's own + menu and an `openTab` that asked for another panel
+ *    (the right one, or a side split) still lands in the bottom panel.
  * 2. THE HOST CONTRACT: the view drives `ctx.webTerminals` structurally — the
  *    stable `(sessionId, key, contentId)` occurrence identity that makes a
  *    reload adopt the SAME host terminal, the mount/detach pair that leaves
@@ -31,7 +29,7 @@ import { renderRoot, setupReactAct } from './test-utils.ts'
 import { t } from '../src/client/locales.ts'
 import type { Context } from '../src/context-types.ts'
 import type { SidebarTab } from '../src/client/state.ts'
-import { allLeaves, createSidebarStore, openTabInBottomPane } from '../src/client/state.ts'
+import { allLeaves, createSidebarStore, openTabInPanel, updatePanel } from '../src/client/state.ts'
 import { createBetterSidebarService, type TabDescriptor } from '../src/client/service.ts'
 import { builtinTabs } from '../src/client/builtins/tabs.tsx'
 import {
@@ -228,12 +226,11 @@ function viewSetup(terminals: WebTerminalsFace | undefined) {
     betterSidebar: {
       updateTab: (tabId: string, patch: { meta?: unknown }) => {
         order.push(`${tabId}:${JSON.stringify(patch.meta)}`)
-        store.reduce(state => ({
-          ...state,
-          bottomSplits: {
+        store.reduce(state => updatePanel(state, 'bottom', {
+          tree: {
             kind: 'leaf', id: 'pane:1',
-            tabs: state.bottomSplits.kind === 'leaf'
-              ? state.bottomSplits.tabs.map(candidate => candidate.id === tabId ? { ...candidate, meta: patch.meta } : candidate)
+            tabs: state.panels.bottom.tree.kind === 'leaf'
+              ? state.panels.bottom.tree.tabs.map(candidate => candidate.id === tabId ? { ...candidate, meta: patch.meta } : candidate)
               : [],
             active: tabId,
           },
@@ -292,28 +289,17 @@ describe('terminal-bottom: carrier surface', () => {
     expect(terminal?.available?.(ctxWith({ webTerminals: new FakeTerminals() }), scope, state)).toBe(true)
   })
 
-  it('an open asking for the right column still lands in the bottom workbench', () => {
-    // The native surface is installed: without `bottomOnly` this open would be
-    // handed to the host's sidebar (and a second terminal capsule with it).
+  it.each(['right', 'side'] as const)('an open asking for target %s still lands in the bottom panel', (target) => {
+    // Without `bottomOnly` this open would land in the right panel.
     const store = createSidebarStore()
     store.setSession('s1')
     const service = createBetterSidebarService(store)
     service.registerTab(builtinTabs(ctxWith({ webTerminals: new FakeTerminals() })).find(tab => tab.id === 'terminal-bottom')!)
-    const native: string[] = []
-    service.setSurface({
-      openTab: (input) => { native.push(input.kind) },
-      openResource: () => {},
-      fileAddress: () => 'dsh-resource://file/s1/x',
-      close: () => undefined,
-      update: () => false,
-      activate: () => false,
-      has: () => false,
-    })
-    service.openTab({ type: 'terminal-bottom' }, { sessionId: 's1' })
-    expect(native, 'a bottom-only type must never reach the native sidebar').toEqual([])
+    service.openTab({ type: 'terminal-bottom', target }, { sessionId: 's1' })
     const state = store.getSnapshot().state!
-    expect(state.bottomOpen).toBe(true)
-    const tabs = state.bottomSplits.kind === 'leaf' ? state.bottomSplits.tabs : []
+    expect(allLeaves(state.panels.right.tree).flatMap(leaf => leaf.tabs), 'a bottom-only type must never reach the right panel').toEqual([])
+    expect(state.panels.bottom.open).toBe(true)
+    const tabs = allLeaves(state.panels.bottom.tree).flatMap(leaf => leaf.tabs)
     // Multi-instance since the #774 follow-up: the id is minted per open,
     // so pin the TYPE and that exactly one tab landed.
     expect(tabs).toHaveLength(1)
@@ -535,14 +521,12 @@ describe('terminal-bottom: degradation and recovery', () => {
     unmount()
   })
 
-  it('the new-terminal action rides the REAL updateTab route (native record first, own layout second)', async () => {
+  it('the new-terminal action rides the REAL updateTab route into the store', async () => {
     // Every other case here stubs `betterSidebar.updateTab`, which is only the
     // call the view MAKES: the write itself travels
-    // `service.updateTab` → `surface.update` → `store.reduce(patchTab)`, and
-    // that route was uncovered. It matters most for this type: a `bottomOnly`
-    // tab never has a native record, so the store reduce is the only path its
-    // "new terminal" can take — with a stub, a broken route would still look
-    // green here and fail only in the browser.
+    // `service.updateTab` → `store.reduce(patchTab)`, and that route was
+    // uncovered — with a stub, a broken route would still look green here and
+    // fail only in the browser.
     const terminals = new FakeTerminals()
     const store = createSidebarStore()
     store.setSession('s1')
@@ -550,8 +534,8 @@ describe('terminal-bottom: degradation and recovery', () => {
     const ctx = ctxWith({ webTerminals: terminals, betterSidebar: service })
     // The workbench's own state: the tab IS open. `patchTab` is a documented
     // no-op for a missing id, so a case that skipped this would assert nothing.
-    store.reduce(state => openTabInBottomPane(state, bottomTab()))
-    const tabInStore = (): SidebarTab | undefined => allLeaves(store.getSnapshot().state!.bottomSplits)
+    store.reduce(state => openTabInPanel(state, 'bottom', bottomTab()))
+    const tabInStore = (): SidebarTab | undefined => allLeaves(store.getSnapshot().state!.panels.bottom.tree)
       .flatMap(leaf => leaf.tabs).find(tab => tab.id === 'terminal-bottom')
     expect(tabInStore()?.meta).toBeUndefined()
 
@@ -561,28 +545,6 @@ describe('terminal-bottom: degradation and recovery', () => {
     act(() => { view.patch({ phase: 'failed', writable: false, issue: 'missingTerminal' }) })
     const action = container.querySelector('button')!
 
-    // ── the native half: an id the native surface owns is patched THERE ────
-    const nativePatches: Array<{ tabId: string; patch: unknown; sessionId: string | undefined }> = []
-    service.setSurface({
-      openTab: () => {},
-      openResource: () => {},
-      fileAddress: () => 'dsh-resource://file/s1/x',
-      close: () => undefined,
-      update: (tabId, patch, sessionId) => {
-        nativePatches.push({ tabId, patch, sessionId })
-        return true
-      },
-      activate: () => false,
-      has: () => false,
-    })
-    act(() => { action.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-    expect(nativePatches).toEqual([
-      { tabId: 'terminal-bottom', patch: { meta: { terminalRun: 1 } }, sessionId: 's1' },
-    ])
-    expect(tabInStore()?.meta, 'a native record owns the patch — the store stays out of it').toBeUndefined()
-
-    // ── the own-layout half: no native record, so the bottom tree takes it ──
-    service.setSurface(undefined)
     act(() => { action.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(tabInStore()?.meta).toEqual({ terminalRun: 1 })
     unmount()
