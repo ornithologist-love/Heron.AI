@@ -24,6 +24,42 @@ async function resolveAdditionalRoots(paths) {
   }))
 }
 
+// User decorations: custom Workspace icons and pins, keyed by 'local:<workspaceId>' or 'external:<row key>'.
+// Icons are 64px PNG data URLs rendered by the browser editor.
+const DECORATION_KEY = /^(?:local|external):[^\u0000-\u001f]{1,512}$/
+const MAX_ICON = 262144, MAX_DECORATIONS = 4 * 1024 * 1024, MAX_DECORATION_BODY = 8 * 1024 * 1024
+export function decorationValue(value) {
+  if (value === null || value === undefined) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) throw Error('工作区装饰数据无效')
+  const next = {}
+  if (value.pinned === true) next.pinned = true
+  else if (value.pinned !== undefined && value.pinned !== false) throw Error('工作区置顶数据无效')
+  if (value.icon !== undefined) {
+    const icon = value.icon
+    if (!icon || typeof icon !== 'object' || !['image', 'emoji', 'text'].includes(icon.kind)) throw Error('工作区图标类型无效')
+    if (typeof icon.src !== 'string' || !icon.src.startsWith('data:image/png;base64,') || icon.src.length > MAX_ICON) throw Error('工作区图标必须是不超过 256 KB 的 PNG')
+    next.icon = { kind: icon.kind, src: icon.src }
+    if (icon.kind === 'emoji' && typeof icon.emoji === 'string' && icon.emoji.length <= 16) next.icon.emoji = icon.emoji
+    if (icon.kind === 'text') {
+      if (typeof icon.text !== 'string' || ![...icon.text].length || [...icon.text].length > 2) throw Error('文字图标须为 1 到 2 个字')
+      if (typeof icon.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(icon.color)) throw Error('文字图标颜色无效')
+      Object.assign(next.icon, { text: icon.text, color: icon.color })
+    }
+  }
+  return Object.keys(next).length ? next : undefined
+}
+export function decorationTable(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('工作区装饰数据无效')
+  const table = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!DECORATION_KEY.test(key)) throw Error('工作区装饰标识无效')
+    const next = decorationValue(entry)
+    if (next) table[key] = next
+  }
+  if (JSON.stringify(table).length > MAX_DECORATIONS) throw Error('工作区图标总大小超过 4 MB')
+  return table
+}
+
 const LEGACY_SOURCE = 'quick-launch'
 const MAX_CANDIDATES = 200, MAX_ROOTS = 8, MAX_BODY = 131072, ADOPT_INTERVAL = 15000
 
@@ -214,6 +250,55 @@ export async function apply(ctx, config) {
     return { items: items(), errors: [] }
   }
   const reply = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)) }
+  // Decorations live in the host home, not browser storage: the loopback page origin changes with
+  // its port, and every origin owns separate localStorage.
+  const decorationFile = path.join(config.home, 'heron-ai-workspace-decorations.json')
+  let decorations = {}
+  try { decorations = decorationTable(JSON.parse(await fs.readFile(decorationFile, 'utf8'))) }
+  catch (error) { if (error.code !== 'ENOENT') ctx.logger.warn(`heronAi workspaces: decorations unreadable, starting empty: ${error.message}`) }
+  let decorationWrites = Promise.resolve()
+  const saveDecorations = async next => {
+    const temporary = decorationFile + '.' + randomUUID() + '.tmp'
+    await fs.mkdir(path.dirname(decorationFile), { recursive: true })
+    try { await fs.writeFile(temporary, JSON.stringify(next)); await fs.rename(temporary, decorationFile) }
+    finally { await fs.rm(temporary, { force: true }) }
+    decorations = next
+  }
+  const changeDecorations = input => {
+    const next = { ...decorations }
+    if (input.import !== undefined) {
+      // One-time import of a browser copy: entries already stored on the host win.
+      for (const [entryKey, value] of Object.entries(decorationTable(input.import))) if (!(entryKey in next)) next[entryKey] = value
+    } else {
+      if (typeof input.key !== 'string' || !DECORATION_KEY.test(input.key)) throw Error('工作区装饰标识无效')
+      const value = decorationValue(input.value)
+      if (value) next[input.key] = value; else delete next[input.key]
+    }
+    decorationTable(next)
+    return saveDecorations(next).then(() => ({ decorations }))
+  }
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/heron-ai-workspace-decorations', handler: async (req, res) => {
+    const admission = ctx.connection.admit(req)
+    if ('rejection' in admission) return reply(res, 403, { error: 'Request not authorized' })
+    try {
+      if (req.method === 'GET') {
+        // Re-read so a write from another host process sharing this home is visible.
+        try { decorations = decorationTable(JSON.parse(await fs.readFile(decorationFile, 'utf8'))) }
+        catch (error) { if (error.code !== 'ENOENT') throw error }
+        return reply(res, 200, { decorations })
+      }
+      if (!workspaceOwner) return reply(res, 403, { error: '当前运行时只读取工作区，由主 Sidecar 管理工作区图标' })
+      if (admission.peer.principal.kind !== 'owner') return reply(res, 403, { error: '共享访问者不能修改工作区图标' })
+      if (req.method !== 'POST') return reply(res, 405, { error: 'Unsupported method' })
+      let data = ''
+      for await (const chunk of req) { data += chunk; if (Buffer.byteLength(data) > MAX_DECORATION_BODY) return reply(res, 413, { error: '工作区图标数据过大' }) }
+      const input = JSON.parse(data)
+      if (!input || typeof input !== 'object') throw Error('工作区装饰数据无效')
+      const operation = decorationWrites.catch(() => {}).then(() => changeDecorations(input))
+      decorationWrites = operation
+      return reply(res, 200, await operation)
+    } catch (error) { reply(res, 400, { error: error.message }) }
+  } }))
   // Browser-authenticated reads and user edits; presets still arrive only through host control.
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/heron-ai-workspaces', handler: async (req, res) => {
     const admission = ctx.connection.admit(req)

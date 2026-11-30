@@ -46,23 +46,36 @@ function installWorkspaceProjects(ctx, React) {
   }
   // presetIcon is one icon for every preset, or a function choosing per preset row (undefined: default icon).
   const presetIcon = row => typeof hostPresentation?.presetIcon === 'function' ? hostPresentation.presetIcon(row) : hostPresentation?.presetIcon
-  // User decorations stay on this machine: pins and custom icons keyed by local Workspace id or external row key.
-  const DECORATION_KEY = 'heron-ai.workspace-decorations.v1'
-  const readDecorations = () => {
-    try { const value = JSON.parse(localStorage.getItem(DECORATION_KEY) ?? '{}'); return value && typeof value === 'object' ? value : {} }
-    catch { return {} }
-  }
-  let decorations = readDecorations()
+  // User decorations (pins and custom icons, keyed by local Workspace id or external row key) live on the
+  // host: the loopback page origin changes with its port, and browser storage is per origin.
+  const LEGACY_DECORATION_KEY = 'heron-ai.workspace-decorations.v1'
+  let decorations = {}, decorationWrites = Promise.resolve()
   const decorationKey = target => target.kind === 'local' ? 'local:' + target.workspaceId : 'external:' + target.key
+  const loadDecorations = async () => {
+    try {
+      // Move a copy left in this origin's storage by earlier versions; host entries win on conflict.
+      let legacy
+      try { legacy = JSON.parse(localStorage.getItem(LEGACY_DECORATION_KEY) ?? 'null') } catch { legacy = null }
+      const value = legacy && typeof legacy === 'object' && Object.keys(legacy).length
+        ? await api('/heron-ai-workspace-decorations', { import: legacy })
+        : await api('/heron-ai-workspace-decorations')
+      if (legacy) try { localStorage.removeItem(LEGACY_DECORATION_KEY) } catch { /* Storage blocked: the import already reached the host. */ }
+      if (disposed) return
+      decorations = value.decorations ?? {}
+      publish(state)
+    } catch (error) { publish({ ...state, error: `工作区图标读取失败：${error.message}` }) }
+  }
   const saveDecoration = (target, change) => {
     const key = decorationKey(target)
     const next = { ...decorations[key], ...change }
     for (const field of Object.keys(next)) if (next[field] === undefined) delete next[field]
+    const previous = decorations
     decorations = { ...decorations, [key]: next }
     if (!Object.keys(next).length) delete decorations[key]
-    try { localStorage.setItem(DECORATION_KEY, JSON.stringify(decorations)) }
-    catch (error) { publish({ ...state, error: `图标保存失败：${error.message}` }); return }
     publish(state)
+    decorationWrites = decorationWrites.catch(() => {}).then(() => api('/heron-ai-workspace-decorations', { key, value: decorations[key] ?? null }))
+      .then(value => { if (!disposed) { decorations = value.decorations ?? decorations; publish(state) } })
+      .catch(error => { decorations = previous; publish({ ...state, error: `工作区图标保存失败：${error.message}` }) })
   }
   let iconEditor = null
   const iconEditorSnapshot = () => iconEditor
@@ -291,6 +304,7 @@ function installWorkspaceProjects(ctx, React) {
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'heron-ai-workspace-status' }, WorkspaceStatus))
   ctx.effect(() => {
     void refresh()
+    void loadDecorations()
     const timer = setInterval(() => { void refresh() }, 30000)
     const onFocus = () => { if (document.visibilityState === 'visible') void refresh() }
     document.addEventListener('visibilitychange', onFocus)
