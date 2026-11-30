@@ -35,7 +35,7 @@ async function sourceInventory(source, project, manifest, builtForks) {
   const firstParty = inside(path.join(project, 'packages/common'), source)
   const builtOutput = firstParty && builtForks.has(manifest.name)
   const admitted = firstParty ? visibleSourceFiles(project) : undefined
-  const excluded = new Set(['node_modules', '.git', '.cache', ...(workspace ? ['tests'] : [])])
+  const excluded = new Set(['node_modules', '.git', '.cache', ...(workspace ? ['tests', 'test-results', 'playwright-report', 'coverage', '.agents', '.playwright-mcp'] : [])])
   const files = {}
   async function walk(directory) {
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
@@ -67,6 +67,23 @@ async function outputFiles(directory) {
   }
   try { await walk(directory) } catch (error) { if (error.code !== 'ENOENT') throw error }
   return files
+}
+
+async function pruneEmptyDirectories(directory, root = directory) {
+  let entries
+  try { entries = await fs.readdir(directory, { withFileTypes: true }) }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error }
+  let empty = true
+  for (const entry of entries) {
+    if (entry.name === 'node_modules') { empty = false; continue }
+    const child = path.join(directory, entry.name)
+    if (!entry.isDirectory() || !(await pruneEmptyDirectories(child, root))) empty = false
+  }
+  if (empty && directory !== root) {
+    await fs.rmdir(directory)
+    return true
+  }
+  return false
 }
 
 async function installedPackages(modules) {
@@ -120,12 +137,13 @@ export async function assembleDependencies(project, product, host) {
       if (directory === host) break
     }
   }
-  async function dependency(parent, name, optional) {
+  async function dependency(parent, name, optional, peer = false) {
     if (excludedPackage(name)) return
+    const found = existing(parent.destination, name)
+    if (peer && found) return found
     const source = await resolve(parent.source, name)
     if (!source) { if (optional) return; throw Error('Missing production dependency: ' + parent.manifest.name + ' -> ' + name) }
     if (!inside(project, source)) throw Error('Dependency leaves this checkout: ' + name)
-    const found = existing(parent.destination, name)
     if (found?.source === source) return found
     const manifest = await read(path.join(source, 'package.json'))
     // Separate pnpm stores can contain the same Zod. Preserve its singleton identity
@@ -142,9 +160,15 @@ export async function assembleDependencies(project, product, host) {
     return entry
   }
   async function dependencies(entry) {
+    const direct = entry.manifest.dependencies ?? {}
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
       for (const name of Object.keys(entry.manifest[field] ?? {}))
-        await dependency(entry, name, field !== 'dependencies' || !!entry.manifest.optionalDependencies?.[name])
+        await dependency(
+          entry,
+          name,
+          field !== 'dependencies' || !!entry.manifest.optionalDependencies?.[name],
+          field === 'peerDependencies' && !Object.hasOwn(direct, name),
+        )
   }
   const application = { source: product, destination: host, manifest }
   await dependencies(application)
@@ -201,6 +225,7 @@ export async function assembleDependencies(project, product, host) {
       if (!inside(rootModules, file)) throw Error('Invalid obsolete dependency file')
       await fs.unlink(file); removed++
     }
+    await pruneEmptyDirectories(entry.destination)
     for (const [name, sourceHash] of Object.entries(entry.files)) {
       const cached = old?.files[name]
       const expected = cached?.source === sourceHash ? cached.output : sourceHash

@@ -33,9 +33,10 @@ export function discardDistributionFile(relative, context) {
     || /\.map$/i.test(relative)
     || (!context.needsTsSource && /(?<!\.d)\.(?:ts|tsx|mts|cts)$/i.test(relative))
     || (!context.upstream && (
-      /^(?:demo|demos|docs|test|tests|__tests__|example|examples|benchmark|benchmarks)\//i.test(relative)
+      /^(?:demo|demos|docs|test|tests|__tests__|test-results|playwright-report|coverage|e2e|example|examples|benchmark|benchmarks)\//i.test(relative)
+      || /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|makefile|eslint\.config\.[^/]+|tsconfig(?:\.[^/]+)?\.json|\.(?:gitignore|editorconfig))$/i.test(relative)
       || /^[^/]+\.md$/i.test(relative)))
-    || /^\.(?:yarn|github)\//.test(relative)
+    || /^\.(?:yarn|github|agents|playwright-mcp)\//.test(relative)
     || /^(?:changelog|history|contributing|code_of_conduct)(?:\.[^/]*)?$/i.test(relative)
   const windowsX64 = process.platform === 'win32' && process.arch === 'x64'
   const unusedPty = (context.ptyPrebuild && /^(?:third_party\/|build\/Release\/conpty\/)/.test(relative))

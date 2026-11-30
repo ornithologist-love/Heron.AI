@@ -168,7 +168,13 @@ for (const scope of fs.readdirSync(nodeModules,{ withFileTypes:true })) {
   const names = scope.name.startsWith('@')
     ? fs.readdirSync(path.join(nodeModules,scope.name)).map(name => scope.name + '/' + name)
     : [scope.name]
-  for (const name of names) if (excludedPackage(name)) report.push('AI 功能包仍包含已移除能力：' + name)
+  for (const name of names) {
+    if (excludedPackage(name)) report.push('AI 功能包仍包含已移除能力：' + name)
+    for (const artifact of ['test-results', 'playwright-report']) {
+      if (fs.existsSync(path.join(nodeModules, name, artifact)))
+        report.push(`AI 功能包 ${name} 包含测试产物目录：${artifact}`)
+    }
+  }
 }
 if (!fs.existsSync(path.join(nodeModules,'.heron-ai-distribution.json'))) report.push('AI 功能包缺少产品裁剪记录')
 if (process.platform === 'win32' && process.arch === 'x64') {
