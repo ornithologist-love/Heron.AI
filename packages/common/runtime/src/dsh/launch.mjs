@@ -224,7 +224,6 @@ export async function launchDsh(options, include) {
     { id: 'mcp-manager', disabled: true },
     // The product layer itself stays selected; the plugin page shows it read-only.
     { id: 'plugin-manager', config: { protectedBundles: [PRODUCT_BUNDLE, ...options.hostPackageBundle ? [options.hostPackageBundle] : []] } },
-    { id: 'ui-schedule', disabled: true },
     // One stuck tool must not hold a turn forever; waiting tools (questions, subagents, jobs) are exempt.
     { id: 'tools', config: { maxCallMs: 5 * 60_000 } },
     // The Web profile ships the right-Sidebar Browser disabled; HeronAI opts in (iframe tabs, user-only, no model tools).
@@ -240,6 +239,8 @@ export async function launchDsh(options, include) {
   await fs.writeFile(overlay, JSON.stringify([
     { id: 'web-runtime', config: { openBrowser: false, printUrl: false } },
     { id: 'webserver', config: { host: '127.0.0.1', port: options.port } },
+    // Better Sidebar supplies the right-Sidebar services for this profile.
+    { id: 'ui-sidebar-right', disabled: true },
     { id: 'session-log-deepseek', disabled: true },
     { id: 'session-telemetry-otel', disabled: true },
     { id: 'plugin-package-inventory-deepseek', disabled: true },
