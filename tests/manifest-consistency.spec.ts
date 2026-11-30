@@ -69,6 +69,7 @@ const CLIENT_REQUIRE_ALLOWED = new Set([
   'react-dom',
   'react-dom/client',
   'cordis',
+  '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',
 ])

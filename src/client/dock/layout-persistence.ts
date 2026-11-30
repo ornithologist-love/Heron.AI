@@ -162,13 +162,11 @@ export function normalizeWorkspaceKey(workspaceIdOrCwd: string | undefined): str
   return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized
 }
 
-/**
- * Tabs that strictly belong to one conversation (`sidechat`) or are ephemeral
- * (`diff`) are NEVER persisted into the workspace layout and NEVER carried
- * across sessions.
- */
+export const NATIVE_TAB_TYPE = 'native-slot'
+
+/** Session-owned and ephemeral tabs stay out of the shared workspace layout. */
 export function isSessionOnlyTab(tab: Pick<SidebarTab, 'type'>): boolean {
-  return tab.type === 'sidechat' || tab.type === 'diff'
+  return tab.type === 'sidechat' || tab.type === 'diff' || tab.type === NATIVE_TAB_TYPE
 }
 
 /** Strip session-only tabs from a DockTree, reclaiming any split pane emptied by stripping. */

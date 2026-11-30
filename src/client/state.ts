@@ -74,6 +74,7 @@ import {
   createDefaultLayoutStoragePort,
   extractWorkspaceLayout,
   findPreset,
+  NATIVE_TAB_TYPE,
   listPresets,
   makeEmptyLayoutDoc,
   normalizeWorkspaceKey,
@@ -358,6 +359,27 @@ export function closeTab(state: SidebarState, paneId: string, tabId: string): Si
   return activeStillExists ? next : { ...next, activePane: firstPane(next.panels[DEFAULT_PANEL_SIDE].tree).id }
 }
 
+/**
+ * Close a pane that holds no tabs: a split leaf is removed, a float's last
+ * leaf closes the float, and a panel's sole root leaf collapses that panel.
+ */
+export function closeEmptyPane(state: SidebarState, paneId: string): SidebarState {
+  const container = containerOfPane(state, paneId)
+  if (container === undefined) return state
+  const tree = container.kind === 'panel'
+    ? state.panels[container.side].tree
+    : state.floats.find(w => w.id === container.floatId)?.tree
+  if (tree === undefined || (findPane(tree, paneId)?.tabs.length ?? 1) > 0) return state
+  let next: SidebarState
+  if (container.kind === 'float') next = withFloatTree(state, container.floatId, removePaneAt(tree, paneId))
+  else if (tree.kind === 'leaf') next = updatePanel(state, container.side, { open: false })
+  else next = withTree(state, container.side, removePaneAt(tree, paneId))
+  const activeStillExists = next.activePane !== null && next.activePane !== paneId
+    && containerOfPane(next, next.activePane) !== undefined
+  if (activeStillExists || (container.kind === 'panel' && tree.kind === 'leaf')) return next
+  return { ...next, activePane: firstPane(next.panels[DEFAULT_PANEL_SIDE].tree).id }
+}
+
 /** Activate a tab in its pane (raising the hosting float to the front when floating). */
 export function activateTab(state: SidebarState, paneId: string, tabId: string): SidebarState {
   const container = containerOfPane(state, paneId) ?? stateLeafWithTab(state, tabId)?.container
@@ -400,7 +422,7 @@ export function isUnread(state: SidebarState | undefined, type: TabType): boolea
 export function patchTab(
   state: SidebarState,
   tabId: string,
-  patch: { title?: string; path?: string; meta?: unknown },
+  patch: { title?: string; path?: string; meta?: unknown; line?: number },
 ): SidebarState {
   const loc = findTabAcrossContainers(state.panels, state.floats, tabId)
   if (loc === undefined) return state
@@ -410,7 +432,8 @@ export function patchTab(
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.path !== undefined ? { path: patch.path } : {}),
       ...(patch.meta !== undefined ? { meta: patch.meta } : {}),
-      ...(patch.path !== undefined && patch.path !== tab.path && tab.line !== undefined
+    ...(patch.line !== undefined ? { line: patch.line } : {}),
+      ...(patch.path !== undefined && patch.path !== tab.path && tab.line !== undefined && patch.line === undefined
         ? { line: undefined }
         : {}),
     })
@@ -422,6 +445,12 @@ export function patchTab(
   const win = state.floats.find(w => w.id === floatId)
   if (win === undefined) return state
   return withFloatTree(state, win.id, apply(win.tree))
+}
+
+/** Update the landing line when a file link focuses an existing tab. */
+function updateTabLine(state: SidebarState, leaf: SidebarLeaf, { id, line }: SidebarTab): SidebarState {
+  if (line === undefined || leaf.tabs.find(tab => tab.id === id)?.line === line) return state
+  return patchTab(state, id, { line })
 }
 
 /**
@@ -440,7 +469,8 @@ export function openTabInPanel(
   const existingLoc = stateLeafWithTab(state, tab.id)
   if (existingLoc !== undefined) {
     if (!reveal) return state
-    const activated = activateTab(state, existingLoc.leaf.id, tab.id)
+    const updated = updateTabLine(state, existingLoc.leaf, tab)
+    const activated = activateTab(updated, existingLoc.leaf.id, tab.id)
     return existingLoc.side !== undefined
       ? updatePanel(activated, existingLoc.side, { open: true })
       : activated
@@ -469,7 +499,8 @@ export function openTabInFloat(
   const existingLoc = stateLeafWithTab(state, tab.id)
   if (existingLoc !== undefined) {
     if (!reveal) return state
-    const activated = activateTab(state, existingLoc.leaf.id, tab.id)
+    const updated = updateTabLine(state, existingLoc.leaf, tab)
+    const activated = activateTab(updated, existingLoc.leaf.id, tab.id)
     return existingLoc.side !== undefined
       ? updatePanel(activated, existingLoc.side, { open: true })
       : activated
@@ -487,6 +518,38 @@ export function openTabInFloat(
   })
   const updated = withFloatTree(state, floatId, nextTree)
   return reveal ? { ...focusFloat(updated, floatId), activePane: targetId } : updated
+}
+
+export interface DockTabPlacement {
+  paneId?: string
+  destination?: 'sidebar' | 'float'
+  preferNewPane?: boolean
+}
+
+/** Land a resource in the active workbench pane, or in its caller's explicit destination. */
+export function openDockTab(state: SidebarState, tab: SidebarTab, options: DockTabPlacement = {}): SidebarState {
+  const existing = stateLeafWithTab(state, tab.id)
+  const paneId = options.destination === undefined ? options.paneId ?? state.activePane ?? undefined : undefined
+  const target = paneId === undefined ? undefined : containerOfPane(state, paneId)
+  const side = target?.kind === 'panel' ? target.side : activeSide(state)
+  if (options.destination === 'float') {
+    if (existing?.floatId !== undefined) return openTabInFloat(state, existing.floatId, tab)
+    const open = openTabInPanel(state, side, tab)
+    const floated = floatTab(open, tab.id)
+    const origin = existing?.side ?? side
+    return withTree(updatePanel(floated, origin, { open: state.panels[origin].open }), origin,
+      existing === undefined ? state.panels[origin].tree : floated.panels[origin].tree)
+  }
+  if (options.destination === 'sidebar' && existing?.floatId !== undefined) {
+    const updated = updateTabLine(state, existing.leaf, tab)
+    return moveTabToEdge(updated, existing.leaf.id, tab.id, { side }, 'center')
+  }
+  if (existing === undefined && options.preferNewPane && paneId !== undefined && target !== undefined) {
+    return openTabBeside(state, side, tab, 'row', paneId)
+  }
+  return target?.kind === 'float'
+    ? openTabInFloat(state, target.floatId, tab, { preferPaneId: paneId })
+    : openTabInPanel(state, side, tab, { preferPaneId: paneId })
 }
 
 /** Tear a tab out of its current container into a new floating window. */
@@ -886,6 +949,7 @@ function sanitizePersistedTab(tab: unknown): SidebarTab | 'diff' | undefined {
   if (tab === null || typeof tab !== 'object') return undefined
   const candidate = tab as Record<string, unknown>
   if (typeof candidate.id !== 'string' || typeof candidate.title !== 'string') return undefined
+  if (candidate.type === NATIVE_TAB_TYPE) return undefined
   if (candidate.type === 'diff') return 'diff'
   if (typeof candidate.type !== 'string') return undefined
   if (candidate.type === 'explorer') {

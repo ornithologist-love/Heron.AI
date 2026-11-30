@@ -23,7 +23,7 @@ import type { ReactNode } from 'react'
 import type { Context } from '../context-types.ts'
 import {
   activateTab as activateTabReducer, allStateLeaves, closeTab as closeTabReducer,
-  activeSide, containerOfPane, openTabBeside, openTabInFloat, openTabInPanel, patchTab,
+  activeSide, containerOfPane, openDockTab, openTabBeside, openTabInFloat, openTabInPanel, patchTab, type DockTabPlacement,
   stateLeafWithTab, tabOpenIn, updatePanel,
   BOTTOM_ONLY_SIDE, DEFAULT_PANEL_SIDE, SIDE_OPEN_SIDE,
   type PanelSide, type SidebarSnapshot, type SidebarState, type SidebarStore, type SidebarTab, type TabType,
@@ -679,6 +679,8 @@ export interface OpenTabSeed {
    * place (see `src/client/sidebar/use-host-feeds.ts`).
    */
   reveal?: boolean
+  /** Apply supplied title, path and meta when the open matches an existing tab. */
+  updateExisting?: boolean
 }
 
 /**
@@ -860,7 +862,7 @@ export interface BetterSidebarService {
    * line (a quote chip's click-through); `options.lineEnd` extends the
    * landing flash through that line, so the quoted span reads at a glance.
    */
-  openFile(scope: SessionScope, path: string, title?: string, options?: { line?: number; lineEnd?: number }): void
+  openFile(scope: SessionScope, path: string, title?: string, options?: DockTabPlacement & { line?: number; lineEnd?: number }): void
   /**
    * Resolve one of the plugin's own host routes (`sidebar/api/fs.read`) into
    * an absolute URL the page can fetch even when the GUI is served under a
@@ -1002,7 +1004,10 @@ export function isMultipleTab(descriptor: Pick<TabDescriptor, 'multiple'>): bool
   return typeof multiple === 'function' ? multiple() : multiple === true
 }
 
-export function createBetterSidebarService(store: SidebarStore): BetterSidebarService {
+export function createBetterSidebarService(
+  store: SidebarStore,
+  closeNativeTab?: (sessionId: string, tabId: string) => boolean,
+): BetterSidebarService {
   const tabs = new Map<string, TabDescriptor>()
   const viewers = new Map<string, FileViewerDescriptor>()
   const fileIcons = new Map<string, FileIconDescriptor>()
@@ -1248,7 +1253,7 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     return undefined
   }
 
-  const openTab = (seed: OpenTabSeed, scope?: SessionScope): void => {
+  const openTab = (seed: OpenTabSeed, scope?: SessionScope, placement?: DockTabPlacement): void => {
     // A type the user disabled in settings never opens — neither from the
     // + menu nor from derived flows (file opens, subagent auto-open,
     // external plugins). Already-open tabs keep rendering.
@@ -1263,6 +1268,13 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
     const targetSessionId = scope?.sessionId ?? store.getSnapshot().sessionId
     if (targetSessionId === undefined) return
     const callbackScope: SessionScope = scope ?? { sessionId: targetSessionId }
+    const { title, path, meta } = seed
+    const refresh = seed.updateExisting === true && (title !== undefined || path !== undefined || meta !== undefined)
+    const fields = {
+      ...(title === undefined ? {} : { title }),
+      ...(path === undefined ? {} : { path }),
+      ...(meta === undefined ? {} : { meta }),
+    }
     // Focus an already-open tab of the target session that `match` claims
     // (any panel); false when none is open. A background open
     // (`reveal: false`) claims the match without moving focus.
@@ -1270,10 +1282,17 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       const state = store.getSessionState(targetSessionId)
       const bottom = state === undefined ? undefined : allStateLeaves(state).flatMap(leaf => leaf.tabs).find(match)
       if (bottom === undefined) return false
-      if (seed.reveal !== false) {
-        reduceInSession(targetSessionId, state => openTabInPanel(state, DEFAULT_PANEL_SIDE, bottom))
+      const current = refresh ? { ...bottom, ...fields } : bottom
+      const reveal = seed.reveal !== false
+      if (refresh || reveal) {
+        reduceInSession(targetSessionId, state => {
+          const updated = refresh ? patchTab(state, bottom.id, fields) : state
+          return reveal ? openTabInPanel(updated, DEFAULT_PANEL_SIDE, current) : updated
+        })
+      }
+      if (reveal) {
         clearUnreadFor(bottom.type, targetSessionId)
-        safeCall(() => descriptor.onActivate?.(bottom, callbackScope))
+        safeCall(() => descriptor.onActivate?.(current, callbackScope))
       }
       return true
     }
@@ -1304,6 +1323,8 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       return activeSide(state)
     }
     const land = (state: SidebarState, tab: SidebarTab): SidebarState => {
+      if (refresh && tabOpenIn(state, tab.id)) state = patchTab(state, tab.id, fields)
+      if (placement !== undefined) return openDockTab(state, tab, placement)
       if (descriptor.bottomOnly !== true && seed.target === undefined && state.activePane !== null) {
         const container = containerOfPane(state, state.activePane)
         if (container?.kind === 'float') {
@@ -1321,7 +1342,7 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       if (descriptor.createTab !== undefined) {
         const result = descriptor.createTab(state)
         if (result === null) return state
-        tab = { ...result.tab, ...(seed.meta === undefined ? {} : { meta: seed.meta }) }
+        tab = { ...result.tab, ...(seed.updateExisting === true ? fields : meta === undefined ? {} : { meta }) }
         next = applyDedupe(state, tab, descriptor, land)
         if (result.patch !== undefined) next = { ...next, ...result.patch }
       } else {
@@ -1385,7 +1406,9 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       store.reduce(reducer)
     }
     if (created !== undefined) safeCall(() => descriptor.onOpen?.(created!, callbackScope))
-    else if (activated !== undefined) safeCall(() => descriptor.onActivate?.(activated!, callbackScope))
+    else if (activated !== undefined && (seed.updateExisting !== true || seed.reveal !== false)) {
+      safeCall(() => descriptor.onActivate?.(activated!, callbackScope))
+    }
   }
 
   /**
@@ -1407,6 +1430,14 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
 
   const closeTab = (tabId: string, scope?: SessionScope): void => {
     const sessionId = scope?.sessionId ?? store.getSnapshot().sessionId
+    if (sessionId !== undefined && closeNativeTab !== undefined) {
+      try {
+        if (closeNativeTab(sessionId, tabId)) return
+      } catch (error) {
+        console.error('[dsh-better-sidebar] native tab close failed:', error)
+        return
+      }
+    }
     let closed: SidebarTab | undefined
     const closeOne = (state: SidebarState): SidebarState => {
       // Unknown tab ids are a strict no-op: no state churn, no notify, no
@@ -1493,7 +1524,7 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
    *  in line-target.ts — the host's resource parameter map declares `line`
    *  only, and smuggling a second key through host-owned params would work
    *  exactly until upstream tightened that shape. */
-  const openFile = (scope: SessionScope, path: string, title?: string, options?: { line?: number; lineEnd?: number }): void => {
+  const openFile = (scope: SessionScope, path: string, title?: string, options?: DockTabPlacement & { line?: number; lineEnd?: number }): void => {
     if (options?.line !== undefined) armLineEnd(path, options.line, options.lineEnd)
     openTab({
       type: 'editor',
@@ -1501,7 +1532,7 @@ export function createBetterSidebarService(store: SidebarStore): BetterSidebarSe
       path,
       id: `editor:${path}`,
       ...(options?.line === undefined ? {} : { line: options.line }),
-    }, scope)
+    }, scope, options?.paneId !== undefined || options?.destination !== undefined || options?.preferNewPane ? options : undefined)
   }
 
   const service: BetterSidebarService = {
@@ -1562,7 +1593,7 @@ function applyDedupe(
   if (key !== undefined) {
     for (const leaf of allStateLeaves(state)) {
       const existing = leaf.tabs.find(t => t.type === tab.type && dedupeKey!(t) === key)
-      if (existing !== undefined) return activateTabReducer(state, leaf.id, existing.id)
+      if (existing !== undefined) return land(state, tab.line === undefined ? existing : { ...existing, line: tab.line })
     }
   }
   return land(state, tab)

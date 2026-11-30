@@ -61,6 +61,7 @@ const CLIENT_EXTERNALS = [
   'react-dom',
   'react-dom/client',
   'cordis',
+  '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',
 ]

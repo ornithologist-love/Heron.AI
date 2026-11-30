@@ -26,6 +26,8 @@ import { bySide, fitPanelSizes, panelIsEmpty, panelSizeLimit } from './dock/pane
 import type { WorkbenchActions } from './split-pane.tsx'
 import { FloatingDockWindow } from './dock/FloatingDockWindow.tsx'
 import { Panel } from './dock/Panel.tsx'
+import { NativeTabSession, NativeTabSlotHost, type NativeTabServices } from './compat/NativeTabSlotHost.tsx'
+import { NATIVE_TAB_TYPE } from './dock/layout-persistence.ts'
 import { TabLifecycleHost } from './dock/TabLifecycleHost.tsx'
 import { useViewportSize } from './breakpoints.ts'
 import { CORNER_AXIS, panelPlacement, panelPushSize, panelPushSizes, type ColumnGeometry } from './layout-push.ts'
@@ -63,8 +65,8 @@ function injectUserCss(attr: string, id: string, cssText: string): HTMLStyleElem
   return tag
 }
 
-export function Sidebar(props: { ctx: Context; store: SidebarStore }) {
-  const { ctx, store } = props
+export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?: NativeTabServices }) {
+  const { ctx, store, nativeTabs } = props
 
   const localeRevision = useSyncExternalStore(
     useMemo(() => (callback: () => void) => ctx.locale.subscribe(callback), [ctx]),
@@ -446,10 +448,11 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore }) {
       if (!confirmDiscardDraft(tab.id, t('closeUnsavedConfirm'), sessionId)) return
     }
     const service = ctx.get('betterSidebar')
-    if (service !== undefined) {
-      for (const tab of tabs) service.closeTab(tab.id, shellScope)
+    if (service === undefined || tabs.length === 0) {
+      store.reduce(s => closeFloat(s, floatId))
+      return
     }
-    store.reduce(s => closeFloat(s, floatId))
+    for (const tab of tabs) service.closeTab(tab.id, shellScope)
   }
 
   const tabIconOf = (tab: SidebarTab): ReactNode => {
@@ -489,7 +492,9 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore }) {
     }
   }
 
-  const renderTabWithVisibility = (tab: SidebarTab, _active: boolean, paneId: string, visible: boolean) => (
+  const renderTabWithVisibility = (tab: SidebarTab, _active: boolean, paneId: string, visible: boolean) => tab.type === NATIVE_TAB_TYPE ? (
+    <NativeTabSlotHost tab={tab} />
+  ) : (
     <TabContent
       tab={tab}
       paneId={paneId}
@@ -517,7 +522,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore }) {
     ? PANEL_SIDES.filter(side => !state.panels[side].open || panelIsEmpty(state.panels[side]))
     : []
 
-  return (
+  const workbench = (
     <div data-dsh-panel-host {...osFileDragShield}>
       <TabLifecycleHost
         sessionId={sessionId}
@@ -605,6 +610,11 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore }) {
         ))}
       </TabLifecycleHost>
     </div>
+  )
+  return nativeTabs === undefined ? workbench : (
+    <NativeTabSession services={nativeTabs} state={state} sessionId={sessionId}>
+      {workbench}
+    </NativeTabSession>
   )
 }
 

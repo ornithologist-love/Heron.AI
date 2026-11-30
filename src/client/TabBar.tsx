@@ -15,6 +15,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SidebarTab } from './state.ts'
 import { t } from './locales.ts'
+import { WorkbenchTabTitle } from './compat/NativeTabSlotHost.tsx'
 import css from './sidebar.module.css'
 
 /** One + menu option. */
@@ -282,7 +283,7 @@ export function TabBar(props: {
           >
             {getTabIcon?.(tab) ?? null}
             {getTabBadge?.(tab) ?? null}
-            <span className={css.tabTitle}>{tab.title}</span>
+            <span className={css.tabTitle}><WorkbenchTabTitle tab={tab} /></span>
             {isTabUnread?.(tab) === true
               ? (
                 <span

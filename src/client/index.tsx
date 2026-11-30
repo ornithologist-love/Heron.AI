@@ -11,8 +11,9 @@
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Context } from '../context-types.ts'
-import { createSidebarStore } from './state.ts'
+import { closeEmptyPane, createSidebarStore } from './state.ts'
 import { createBetterSidebarService, matchUrlTarget } from './service.ts'
+import { createSidebarRightCompatibility } from './compat/index.ts'
 import { disposeSidechatSurfaces } from './sidechat-surface.ts'
 import { revalidateChunksOnReactivate, setChunkModuleSystem } from './chunk-loader.ts'
 import { registerBuiltins } from './builtins/index.ts'
@@ -22,6 +23,7 @@ import { registerPanelToggles } from './sidebar/panel-toggles.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './context-diagnostics-ui.tsx'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImeGuard } from './ime-guard.ts'
+import { installWorkbenchCloseShortcut, type WorkbenchShortcuts } from './workbench-close-shortcut.ts'
 import { registerQuoteSource } from './selection-quote.ts'
 import { IconSideCardNav } from './icons.tsx'
 import { registerChatMarkdownMentions } from './chat-mentions.ts'
@@ -48,7 +50,7 @@ import './layout.css'
  *  (`ctx.get('remote').session`) against the inject list, and a missing
  *  entry throws `cannot get property "remote.session" without inject` —
  *  which, thrown from a render path, blanks the whole sidebar panel. */
-export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session']
+export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session', 'uiSession', 'layout', 'resources']
 
 /**
  * Error boundary over the sidebar tree (root scope): a render error in the
@@ -169,7 +171,9 @@ export function apply(ctx: Context): void {
   // file previewers through `ctx.betterSidebar.registerTab/registerFileViewer`.
   // Published before the panel mounts so consumers injecting 'betterSidebar'
   // are ready by the time the sidebar renders.
-  const service = createBetterSidebarService(sidebarStore)
+  const service = createBetterSidebarService(sidebarStore, (sessionId, tabId) =>
+    compatibility?.right.closeDockTab(sessionId, tabId) ?? false)
+  const compatibility = createSidebarRightCompatibility(ctx, service, sidebarStore)
   ctx.provide('betterSidebar', service)
   ctx.effect(() => () => { disposeSidechatSurfaces(service) }, 'dsh-better-sidebar: sidechat surface adapters')
   ctx.effect(() => registerChatMarkdownMentions(ctx), 'dsh-better-sidebar: chat Markdown mentions')
@@ -194,6 +198,10 @@ export function apply(ctx: Context): void {
     () => registerBuiltins(ctx, service),
     'dsh-better-sidebar: register built-in tabs and viewers',
   )
+  if (compatibility !== undefined) {
+    ctx.provide('sidebarRightTabs', compatibility.tabs)
+    ctx.provide('sidebarRight', compatibility.right)
+  }
   // The quote chip's input-trigger source ("add selection to conversation"):
   // it answers chip clicks (open the quoted lines) and send-time
   // serialization. Waits briefly for the host's input-trigger service; without
@@ -223,18 +231,22 @@ export function apply(ctx: Context): void {
       let appliedGeneration = 0
       let root: Root | undefined
       let host: HTMLDivElement | undefined
+      let offCloseShortcut: (() => void) | undefined
       let mounted = false
       let bodyObserver: MutationObserver | undefined
       let hostCheckFrame: number | null = null
       const unmount = (): void => {
         if (!mounted) return
         mounted = false
+        offCloseShortcut?.()
+        offCloseShortcut = undefined
         bodyObserver?.disconnect()
         bodyObserver = undefined
         if (hostCheckFrame !== null) {
           cancelAnimationFrame(hostCheckFrame)
           hostCheckFrame = null
         }
+        compatibility?.mount.set(undefined)
         root?.unmount()
         root = undefined
         host?.remove()
@@ -316,17 +328,29 @@ export function apply(ctx: Context): void {
           host = document.createElement('div')
           host.setAttribute('data-dsh-better-sidebar', '')
           document.body.appendChild(host)
-          root = createRoot(host)
-          root.render(createElement(
+          const content = createElement(
             RenderBoundary,
             { className: css.boundaryError },
             createElement(
               ContextDiagnosticsHost,
               { controller: diagnostics },
-              createElement(Sidebar, { ctx, store: sidebarStore }),
+              createElement(Sidebar, { ctx, store: sidebarStore, nativeTabs: compatibility }),
             ),
-          ))
+          )
+          if (compatibility !== undefined) compatibility.mount.set({ host, content })
+          else {
+            root = createRoot(host)
+            root.render(content)
+          }
           mounted = true
+          const closeShortcut = installWorkbenchCloseShortcut(host, service,
+            paneId => { sidebarStore.reduce(state => closeEmptyPane(state, paneId)) })
+          offCloseShortcut = closeShortcut.dispose
+          if (compatibility !== undefined) {
+            const seat = ctx.inject(['shortcuts'], (injected) =>
+              closeShortcut.register(injected.get('shortcuts') as WorkbenchShortcuts))
+            offCloseShortcut = () => { closeShortcut.dispose(); void seat.dispose() }
+          }
           guardAnchor()
           scheduleHostCheck()
         } catch (error) {
