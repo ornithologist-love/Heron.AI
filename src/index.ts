@@ -83,6 +83,7 @@ export type { SidebarConfig, ResolvedSidebarConfig }
 // Also re-export the service descriptor types so consumers can type their
 // registerTab / registerFileViewer arguments without reaching into /client.
 export type { Context } from './context-types.ts'
+export type { BetterSidebarHost, HostOpenReceipt, HostTabOpen, HostTabParams } from './host-tab-contract.ts'
 export type {
   BetterSidebarService,
   SidechatSurface,
@@ -1492,10 +1493,9 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
     if (typeof admit === 'function') return admitted(admit.call(connection, req))
     throw new TypeError('connection exposes neither requestRejection nor admit')
   }
-  // The model-facing open-request registry: queues `sidebar_open` requests
-  // per session and pushes them to connected sidebar views over the
-  // `/sidebar/ws/agent-opens` socket.
+  // Plugin tools and sidebar_open share the same session delivery channel.
   const agentOpenRegistry = new AgentOpenRegistry()
+  ctx.provide('betterSidebarHost', agentOpenRegistry.host)
 
   // DSH 0.1.7 replaced the registrable settings namespace with a forms
   // service over the profile's own entries: a form is addressed by the plugin
@@ -1592,7 +1592,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
       } else if (enabled === false && openToolsDisposers !== null) {
         openToolsDisposers()
         openToolsDisposers = null
-        agentOpenRegistry.drainAll()
+        agentOpenRegistry.drainModelOpens()
       }
     }
     settingsFace = {
@@ -2207,10 +2207,10 @@ async function attachAgentOpen(
       ws.close(1008, 'sessionId is required')
       return
     }
-    const send = (request: AgentOpenRequest): void => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(request))
-      }
+    const send = (request: AgentOpenRequest): boolean => {
+      if (ws.readyState !== WebSocket.OPEN) return false
+      ws.send(JSON.stringify(request))
+      return true
     }
     // Attach replays the queued (undelivered) requests for this session; the
     // disposer detaches the view on socket close/error so later opens queue

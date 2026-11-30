@@ -185,6 +185,7 @@ function mountHost(): { api: SidebarWebRoute; download: SidebarWebRoute } {
     sessions: { get: () => undefined },
     tools: { register: () => () => {} },
     effect: (fn: () => void | (() => void)) => { fn() },
+    provide: () => {},
     inject: () => () => {},
     on: () => () => {},
     get: () => undefined,

@@ -101,6 +101,7 @@ function mount(): { route: SidebarWebRoute } {
     tools: { register: () => () => {} },
     // The vendored cordis runs registration effects immediately.
     effect: (fn: () => void | (() => void)) => { fn() },
+    provide: () => {},
     inject: () => () => {},
     on: () => () => {},
     get: () => undefined,

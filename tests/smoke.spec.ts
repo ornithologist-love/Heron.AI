@@ -67,6 +67,7 @@ interface FakeContext {
   /** The settings service never appears in the smoke context: the inject
    *  callback must never run (mirror of cordis' service-less inject). */
   inject: (deps: readonly string[], callback: (sctx: never) => void) => () => void
+  provide: () => void
   /** Optional services (jobs/agents) are read lazily; absent → undefined. */
   get: (key: string) => undefined
 }
@@ -124,6 +125,7 @@ describe('host plugin smoke', () => {
       },
       // No settings service in the smoke context: the registration callback
       // never runs (cordis' service-less inject behaves the same).
+      provide: () => {},
       inject: () => () => {},
       on: () => () => {},
       // No jobs/agents services: the jobs routes degrade to a 503.
@@ -173,6 +175,7 @@ describe('host plugin smoke', () => {
         const cleanup = fn()
         if (typeof cleanup === 'function') effects.push(cleanup)
       },
+      provide: () => {},
       inject: () => () => {},
       on: () => () => {},
       get: () => undefined,
@@ -223,6 +226,7 @@ describe('host plugin smoke', () => {
         const cleanup = fn()
         if (typeof cleanup === 'function') effects.push(cleanup)
       },
+      provide: () => {},
       inject: () => () => {},
       on: () => () => {},
       get: () => undefined,
@@ -532,6 +536,7 @@ describe('session cwd resolution over the API route', () => {
       // The vendored cordis runs registration effects immediately.
       effect: (fn: () => void | (() => void)) => { fn() },
       // No settings service: the namespace registration never runs.
+      provide: () => {},
       inject: () => () => {},
       // The session/agent event feeds: nothing emits in these tests.
       on: () => () => {},
@@ -1677,6 +1682,7 @@ describe('sidechat prompt large-body admission', () => {
       sessions: { get: () => undefined },
       tools: { register: () => () => {} },
       effect: (fn: () => void | (() => void)) => { fn() },
+      provide: () => {},
       inject: () => () => {},
       on: () => () => {},
       get: (key: string) => key === 'agents' ? { get: () => agent } : key === 'attachments' ? attachments : undefined,
@@ -1881,6 +1887,7 @@ const mountWithSettings = (settings?: unknown, home?: string): SidebarWebRoute =
     sessions: { get: () => undefined },
     tools: { register: () => () => {} },
     effect: (fn: () => void | (() => void)) => { fn() },
+    provide: () => {},
     inject: (deps: string[], callback: (sctx: { settings: unknown }) => void) => {
       if (deps.includes('settings') && settings !== undefined) callback({ settings })
       return () => {}
@@ -2129,6 +2136,7 @@ describe('agent sidebar-open tool gating', () => {
       sessions: { get: () => undefined },
       tools: { register: () => { registered += 1; return () => { disposed += 1 } } },
       effect: (fn: () => void | (() => void)) => { fn() },
+      provide: () => {},
       inject: (deps: readonly string[], callback: (sctx: { settings: unknown }) => void) => {
         if (deps.includes('settings')) callback({ settings })
         return () => {}

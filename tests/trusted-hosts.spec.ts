@@ -23,6 +23,7 @@ function mount(initialRejection: 401 | 403 | undefined = undefined) {
       const cleanup = fn()
       if (typeof cleanup === 'function') effects.push(cleanup)
     },
+    provide: () => {},
     inject: (deps: readonly string[], callback: (ctx: unknown) => void) => {
       injections.push({ deps, activate: callback })
       return () => {}

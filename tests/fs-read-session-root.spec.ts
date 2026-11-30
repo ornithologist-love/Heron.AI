@@ -18,6 +18,7 @@ function mountApi(cwd: string): SidebarWebRoute {
     sessions: { get: () => ({ header: { cwd }, snapshotEvents: () => [] }) },
     tools: { register: () => () => {} },
     effect: (fn: () => unknown) => { fn() },
+    provide: () => {},
     inject: () => () => {},
     on: () => () => {},
     get: () => undefined,

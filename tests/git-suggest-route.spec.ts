@@ -217,6 +217,7 @@ function mount(setup: {
     tools: { register: () => () => {} },
     // The vendored cordis runs registration effects immediately.
     effect: (fn: () => void | (() => void)) => { fn() },
+    provide: () => {},
     inject: (deps: readonly string[], cb: (sctx: unknown) => void) => {
       if (deps.includes('settings')) cb({ settings })
       return () => {}

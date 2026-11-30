@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { validateJsonSchemaValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { AgentOpenRegistry, registerOpenTool } from '../src/agent-opens.ts'
+import type { AgentOpenRequest } from '../src/agent-opens.ts'
 import type { Context } from '../src/context-types.ts'
 import { SIDEBAR_PREFS_DEFAULTS, type SidebarPrefs } from '../src/prefs-shared.ts'
 import { removeTree } from './temp-tree.ts'
@@ -134,10 +135,10 @@ describe('AgentOpenRegistry', () => {
     detachOther()
   })
 
-  it('drainAll drops the queue and dispose drops subscribers', () => {
+  it('disabling sidebar_open clears its queue and dispose drops subscribers', () => {
     const registry = new AgentOpenRegistry()
     registry.enqueue('s1', 'file', '/a.txt', 'a.txt')
-    registry.drainAll()
+    registry.drainModelOpens()
     const received: unknown[] = []
     const detach = registry.attach('s1', (request) => { received.push(request) })
     expect(received).toHaveLength(0)
@@ -146,6 +147,46 @@ describe('AgentOpenRegistry', () => {
     // After dispose the previously-returned disposer is a no-op (idempotent).
     detach()
     detach()
+  })
+
+  it('routes plugin tabs live and replays only offline requests for the same session', () => {
+    const registry = new AgentOpenRegistry()
+    const { host } = registry
+    const type = 'fixture:results'
+    const params = { page: 1 }
+    const first = host.openTab('fixture-a', { type, params })
+    params.page = 2
+    expect(first.delivered).toBe(false)
+    registry.enqueue('fixture-a', 'file', '/builtin.txt', 'builtin.txt')
+    registry.drainModelOpens()
+
+    const own: AgentOpenRequest[] = []
+    const other: AgentOpenRequest[] = []
+    registry.attach('fixture-b', request => { other.push(request) })
+    const detach = registry.attach('fixture-a', request => { own.push(request) })
+    expect(own).toMatchObject([{ id: first.id, kind: 'tab', tab: { type, params: { page: 1 } } }])
+    const live = host.openTab('fixture-a', { type, params })
+    expect(live.delivered).toBe(true)
+    expect(own.at(-1)).toMatchObject({ id: live.id, tab: { params: { page: 2 } } })
+    detach()
+
+    const offline = host.openTab('fixture-a', { type, focus: false })
+    expect(offline.delivered).toBe(false)
+    const replay: AgentOpenRequest[] = []
+    registry.attach('fixture-a', request => { replay.push(request) })
+    expect(replay).toMatchObject([{ id: offline.id, kind: 'tab', tab: { type, focus: false } }])
+    expect(other).toEqual([])
+  })
+
+  it('retains the newest 64 plugin opens when a closed socket declines delivery', () => {
+    const registry = new AgentOpenRegistry()
+    registry.attach('fixture', () => false)
+    const receipts = Array.from({ length: 68 }, (_value, page) =>
+      registry.host.openTab('fixture', { type: 'fixture:results', params: { page } }))
+    expect(receipts.every(receipt => !receipt.delivered)).toBe(true)
+    const ids: string[] = []
+    registry.attach('fixture', request => { ids.push(request.id) })
+    expect(ids).toEqual(receipts.slice(-64).map(receipt => receipt.id))
   })
 })
 

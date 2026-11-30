@@ -34,6 +34,7 @@ interface FakeContext {
   sessions: { get: (id: string) => { header: { cwd?: string } } | undefined }
   tools: { register: () => () => void }
   effect: (fn: () => void | (() => void)) => void
+  provide: () => void
   inject: (deps: readonly string[], callback: (sctx: never) => void) => () => void
   on: () => () => void
   get: (key: string) => undefined
@@ -72,6 +73,7 @@ async function serve(workspace: string): Promise<{ origin: string; routes: Sideb
     sessions: { get: () => ({ header: { cwd: workspace } }) },
     tools: { register: () => () => {} },
     effect: (fn) => { fn() },
+    provide: () => {},
     inject: () => () => {},
     on: () => () => {},
     get: () => undefined,

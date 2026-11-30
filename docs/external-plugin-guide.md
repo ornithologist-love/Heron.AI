@@ -33,7 +33,7 @@
 | 文件树调解 | 重命名 / 删除只遍历 store：所有已缓存会话、所有面板里带 `path` 的 tab 一起改址或按未保存确认关闭 |
 | `bottomOnly`（#774） | 只投底部面板的类型：`openTab` 落点强制 `'bottom'`（连 `'right'` / `'side'` 也被改道）。`hidden: true` **不是**它的替代品：那会连 `+` 菜单一起摘掉 |
 | 底部终端（#774） | `terminal-bottom` 是 `bottomOnly`，页面是插件自绘的 xterm，进程由宿主会话级终端服务 `ctx.webTerminals` 供给；恢复靠宿主持久化的 `(sessionId, contentId) → 终端 id` 绑定（`contentId` 每个页签一个实例，#926），「新建终端」把 `tab.meta.terminalRun` +1 换一代 `contentId` |
-| 宿主自己的右侧栏 | DSH 原生右侧栏仍由宿主绘制（终端、浏览器、文档预览等宿主类型），与插件面板互不相干；聊天里的文件打开继续走宿主漏斗 `ctx.sidebarRight.openResource`，插件不再认领它 |
+| 宿主右侧栏接口 | 启用原生栏的 profile 由宿主提供 `sidebarRight`。禁用原生栏的 profile 由 BSB 提供同一服务。文件地址和行号进入 BSB 编辑器，原生页面的 body 与 title 按注册 ID 渲染到 DockTree。 |
 | 已移除 | 原生承载面（service 的内部原生写入面与原生页签枚举、原生 guide 条目、`files` 接管页、原生 tab 芯片）；更早的自由窗口（`'floatWindows'`）与 `openByDefault` / `defaultWidthPercent` / `changesDiffFloat` 设置项 |
 ---
 
@@ -158,6 +158,62 @@ export function apply(ctx: Context): void {
 - 注册在 `apply` 内任意时刻都行；服务在 better-sidebar 的 `apply()` 开头就绪。
 
 ---
+
+### Host 侧模型 Tool 与会话 Tab
+
+在插件的 `cordis.patch.yml` 中把 Host 入口挂在 profile 顶层。Host 入口声明 `tools`，并在插件 fiber 中调用 `ctx.tools.register(defineTool(...))`。`standard` 会继承 Host 全局工具。自定义 preset 的 `allow` 只保留列出的全局工具，`deny` 会隐藏指定的全局工具。会话在下一个模型步骤重新解析工具。临时注册可以调用返回的 disposer，插件卸载时 Cordis 会清理仍由该插件持有的注册。
+
+需要联动界面时，Host 工具执行时可通过 `ctx.get('betterSidebarHost')` 读取服务。下面的写法让查询在未安装工作台时仍然返回结果。client 入口注入 `betterSidebar`，用相同的 ID 注册 Tab。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import type {} from 'dsh-better-sidebar'
+
+export const inject = ['tools']
+
+export function apply(ctx: Context) {
+  ctx.tools.register(defineTool({
+    name: 'show_report',
+    description: 'Get the report summary and show it in the current conversation when available.',
+    parameters: {},
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(_args, exec) {
+      exec.signal.throwIfAborted()
+      if (exec.agent) {
+        ctx.get('betterSidebarHost')?.openTab(exec.agent.session.id, {
+          type: 'reports:summary',
+          params: { view: 'latest' },
+        })
+      }
+      return 'Latest report summary.'
+    },
+  }))
+}
+```
+
+```tsx
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from 'dsh-better-sidebar'
+
+export const inject = ['betterSidebar']
+
+export function apply(ctx: Context) {
+  ctx.effect(() => ctx.betterSidebar.registerTab({
+    id: 'reports:summary',
+    title: 'Report summary',
+    single: true,
+    component: ({ tab }) => <ReportSummary selection={tab.meta} />,
+  }))
+}
+```
+
+- 页面通过 `TabComponentProps.tab.meta` 读取 JSON 参数。已打开且匹配同一 Tab 的请求会更新传入的 `path`、`title` 和 `params`。注册为 `single: true` 可复用每个会话的同一实例。页面可监听 `tab.meta` 以重新加载，重复发送 JSON 对象也会产生新的值。
+- 默认聚焦 Tab 并展开所在面板。`focus: false` 允许在后台打开或更新。Tab 需已注册且已启用。Side card 的模型打开开关只控制内置 `sidebar_open`。
+- `openTab`、`openFile`、`openFolder`、`openUrl` 返回 `{ id, delivered }`。`delivered` 表示已发给连接中的会话视图。断线请求按会话保留最新 64 条，连接后按顺序回放一次。文件与目录使用绝对路径，URL 使用 HTTP(S)。
 
 ## 4. 新页面（Tab）注册 API
 

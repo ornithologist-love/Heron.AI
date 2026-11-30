@@ -28,26 +28,35 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Context } from './context-types.ts'
+import type { BetterSidebarHost, HostOpenReceipt, HostTabOpen } from './host-tab-contract.ts'
 import type { SidebarPrefs } from './prefs-shared.ts'
 
 /** What the model asked to open. */
 export type AgentOpenKind = 'file' | 'folder' | 'url'
 
 /** One pending/broadcast open request (the wire face over the push socket). */
-export interface AgentOpenRequest {
+interface AgentOpenEnvelope {
   /** Opaque id (host-generated; the client ignores it beyond dedupe/debug). */
   id: string
   /** The session whose sidebar the open is targeted at. */
   sessionId: string
+}
+
+interface ResourceOpen {
   kind: AgentOpenKind
   /** Absolute local path (file/folder) or http(s) URL. */
   target: string
   /** Tab title the client should use (basename / hostname / caller-supplied). */
   title: string
+  /** Host plugin requests do not depend on the built-in sidebar_open setting. */
+  source?: 'plugin'
 }
 
+type OpenIntent = ResourceOpen | { kind: 'tab'; tab: HostTabOpen }
+export type AgentOpenRequest = AgentOpenEnvelope & OpenIntent
+
 /** One subscribed sidebar view's sender. */
-type Sender = (request: AgentOpenRequest) => void
+type Sender = (request: AgentOpenRequest) => boolean | void
 
 /**
  * Cap on one session's queue of un-delivered opens. A session whose sidebar is
@@ -66,29 +75,56 @@ const AGENT_OPEN_QUEUE_MAX = 64
  * (consume-on-send: a reconnect must never replay an open the client already
  * applied, and the browser tab type has no per-URL dedupe, so replaying
  * would mint duplicate tabs). With no attached view the request stays queued
- * and `attach` replays it on connect. `drainAll` drops every queued request
- * (the feature was turned off); `dispose` also drops every subscriber.
+ * and `attach` replays it on connect. Disabling the built-in tool only drops
+ * its own queued requests. `dispose` clears the queue and every subscriber.
  */
 export class AgentOpenRegistry {
   private pending = new Map<string, AgentOpenRequest[]>()
   private subscribers = new Map<string, Set<Sender>>()
+  private disposed = false
+
+  readonly host: BetterSidebarHost = Object.freeze<BetterSidebarHost>({
+    openTab: (sessionId, tab) => {
+      if (!tab.type.trim()) throw new TypeError('A sidebar tab type is required')
+      // Snapshot the JSON state at submission, including for offline replay.
+      const { type, path, title, params, focus } = tab
+      const snapshot = JSON.parse(JSON.stringify({ type, path, title, params, focus })) as HostTabOpen
+      return this.submit(sessionId, { kind: 'tab', tab: snapshot })
+    },
+    openFile: (sessionId, path, title = basenameOf(path)) =>
+      this.submit(sessionId, { kind: 'file', target: path, title, source: 'plugin' }),
+    openFolder: (sessionId, path, title = basenameOf(path)) =>
+      this.submit(sessionId, { kind: 'folder', target: path, title, source: 'plugin' }),
+    openUrl: (sessionId, url, title) => {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new TypeError('Sidebar URLs must use HTTP or HTTPS')
+      }
+      return this.submit(sessionId, { kind: 'url', target: parsed.href, title: title ?? parsed.hostname, source: 'plugin' })
+    },
+  })
 
   /** Queue one open and deliver it immediately when a view is attached.
    * @returns the request id and whether a connected view received it now. */
-  enqueue(sessionId: string, kind: AgentOpenKind, target: string, title: string): { id: string; delivered: boolean } {
-    const request: AgentOpenRequest = { id: randomUUID(), sessionId, kind, target, title }
+  enqueue(sessionId: string, kind: AgentOpenKind, target: string, title: string): HostOpenReceipt {
+    return this.submit(sessionId, { kind, target, title })
+  }
+
+  private submit(sessionId: string, intent: OpenIntent): HostOpenReceipt {
+    if (this.disposed) throw new Error('betterSidebarHost has been disposed')
+    if (!sessionId.trim()) throw new TypeError('A sidebar session id is required')
+    const request: AgentOpenRequest = { id: randomUUID(), sessionId, ...intent }
+    let delivered = false
+    for (const send of this.subscribers.get(sessionId) ?? []) {
+      if (send(request) !== false) delivered = true
+    }
+    if (delivered) return { id: request.id, delivered }
     const list = this.pending.get(sessionId) ?? []
     list.push(request)
     // Bounded per-session queue: drop the OLDEST queued opens past the cap.
     if (list.length > AGENT_OPEN_QUEUE_MAX) list.splice(0, list.length - AGENT_OPEN_QUEUE_MAX)
     this.pending.set(sessionId, list)
-    const views = this.subscribers.get(sessionId)
-    if (views !== undefined && views.size > 0) {
-      for (const send of views) send(request)
-      this.pending.delete(sessionId)
-      return { id: request.id, delivered: true }
-    }
-    return { id: request.id, delivered: false }
+    return { id: request.id, delivered }
   }
 
   /** Attach one sidebar view (replays queued requests; consume-on-send).
@@ -101,10 +137,9 @@ export class AgentOpenRegistry {
     }
     views.add(send)
     const queued = this.pending.get(sessionId) ?? []
-    if (queued.length > 0) {
-      for (const request of queued) send(request)
-      this.pending.delete(sessionId)
-    }
+    const sent = queued.findIndex(request => send(request) === false)
+    if (sent === -1) this.pending.delete(sessionId)
+    else this.pending.set(sessionId, queued.slice(sent))
     return () => {
       const current = this.subscribers.get(sessionId)
       current?.delete(send)
@@ -112,13 +147,18 @@ export class AgentOpenRegistry {
     }
   }
 
-  /** Drop every queued request (the feature was turned off mid-session). */
-  drainAll(): void {
-    this.pending.clear()
+  /** A side-card settings change only drops requests from sidebar_open. */
+  drainModelOpens(): void {
+    for (const [sessionId, queued] of this.pending) {
+      const remaining = queued.filter(request => request.kind === 'tab' || request.source === 'plugin')
+      if (remaining.length === 0) this.pending.delete(sessionId)
+      else this.pending.set(sessionId, remaining)
+    }
   }
 
   /** Drop the queue and every subscriber (plugin teardown). */
   dispose(): void {
+    this.disposed = true
     this.pending.clear()
     this.subscribers.clear()
   }

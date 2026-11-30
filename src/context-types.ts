@@ -32,6 +32,7 @@
  */
 import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import type { BetterSidebarService } from './client/service.ts'
+import type { BetterSidebarHost } from './host-tab-contract.ts'
 import type { ProcessActivitySummary } from './process-activity.ts'
 
 /** The request face route handlers see (structural subset of node's
@@ -960,5 +961,6 @@ export type Context = CordisContext & SidebarContextShape
 declare module '@deepseek-ai/cordis' {
   interface Context {
     betterSidebar: BetterSidebarService
+    betterSidebarHost: BetterSidebarHost
   }
 }

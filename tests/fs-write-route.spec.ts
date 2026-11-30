@@ -40,6 +40,7 @@ interface FakeContext {
   sessions: { get: (id: string) => { header: { cwd?: string } } | undefined }
   tools: { register: () => () => void }
   effect: (fn: () => void | (() => void)) => void
+  provide: () => void
   inject: (deps: readonly string[], callback: (sctx: never) => void) => () => void
   /** The assistant-live buffer subscribes on mount (dev's apply). */
   on: () => () => void
@@ -61,6 +62,7 @@ function mountApi(workspace: string): Mounted {
     sessions: { get: () => ({ header: { cwd: workspace } }) },
     tools: { register: () => () => {} },
     effect: (fn) => { fn() },
+    provide: () => {},
     inject: () => () => {},
     on: () => () => {},
     get: () => undefined,

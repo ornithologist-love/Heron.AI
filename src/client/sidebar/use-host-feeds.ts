@@ -6,6 +6,7 @@
  * session; the sidebar shell only consumes the returned jump-back ref.
  */
 import { useEffect, useRef } from 'react'
+import type { AgentOpenRequest } from '../../agent-opens.ts'
 import type { Context, SidebarJobView, SidebarSessionList } from '../../context-types.ts'
 import type { SidebarStore } from '../state.ts'
 import { isNarrowWidth } from '../breakpoints.ts'
@@ -155,10 +156,9 @@ export function useHostFeeds(feeds: {
   const { ctx, store, sessionList, sessionId } = feeds
 
   /**
-   * Agent opens push: subscribe to the host's `sidebar_open` requests for
-   * this session (the model actively opens a file / folder / HTTP(S) page).
+   * Agent opens push: subscribe to the host's open requests for this session.
    * The host pushes one JSON request per open; the sidebar routes it to the
-   * matching built-in tab: a file opens in the editor (per-path dedupe), a
+   * registered plugin tab or matching built-in tab: a file opens in the editor (per-path dedupe), a
    * folder opens a file window whose tree is rooted at the folder
    * (`meta.dir`), and a URL opens in DSH's own browser tab type. The effect
    * owns the connection for as long as the session is shown: an application
@@ -169,8 +169,7 @@ export function useHostFeeds(feeds: {
    * permanent stop. The host queue keeps undelivered requests and replays them
    * on the first attach, so a refresh or a session switch lands the opens the
    * model queued while no view was connected.
-   * While the side-card setting is off, pushes are ignored as a defensive
-   * gate — the host already unregisters the tool and drains the queue.
+   * The side-card setting gates pushes from the built-in sidebar_open tool.
    */
   useEffect(() => {
     if (sessionId === undefined) return
@@ -188,27 +187,43 @@ export function useHostFeeds(feeds: {
       if (closed) return
       const url = hostWebSocketUrl('sidebar/ws/agent-opens')
       url.search = new URLSearchParams({ sessionId }).toString()
-      socket = new WebSocket(url.toString())
-      socket.onopen = () => {
+      const current = new WebSocket(url.toString())
+      socket = current
+      current.onopen = () => {
         openedAt = Date.now()
         stopHeartbeat()
         heartbeat = window.setInterval(() => {
           if (socket?.readyState === WebSocket.OPEN) socket.send(HEARTBEAT_FRAME)
         }, HEARTBEAT_INTERVAL_MS)
       }
-      socket.onmessage = (event) => {
+      current.onmessage = (event) => {
+        if (closed || socket !== current) return
         // A frame from the host proves the socket is live, so it ends the
         // consecutive-failure series even if the socket drops right after.
         failures = 0
         openedAt = undefined
         if (typeof event.data !== 'string') return
         try {
-          const request = JSON.parse(event.data) as { kind?: unknown; target?: unknown; title?: unknown }
+          const request = JSON.parse(event.data) as AgentOpenRequest
           if (request === null || typeof request !== 'object') return
+          const scope = { sessionId }
+          if (request.kind === 'tab') {
+            const tab = request.tab
+            if (request.sessionId !== sessionId || typeof tab?.type !== 'string' || !tab.type.trim()) return
+            ctx.get('betterSidebar')?.openTab({
+              type: tab.type,
+              path: typeof tab.path === 'string' ? tab.path : undefined,
+              title: typeof tab.title === 'string' ? tab.title : undefined,
+              meta: tab.params,
+              reveal: tab.focus !== false,
+              updateExisting: true,
+            }, scope)
+            return
+          }
+          if (request.sessionId !== undefined && request.sessionId !== sessionId) return
           if (request.kind !== 'file' && request.kind !== 'folder' && request.kind !== 'url') return
           if (typeof request.target !== 'string' || request.target === '') return
-          if (store.getPrefs().agentOpenTools !== true) return
-          const scope = { sessionId }
+          if (request.source !== 'plugin' && store.getPrefs().agentOpenTools !== true) return
           const title = typeof request.title === 'string' && request.title !== '' ? request.title : undefined
           if (request.kind === 'url') {
             // DSH's own browser tab type (absent from the plugin's registry
@@ -234,8 +249,9 @@ export function useHostFeeds(feeds: {
           // Malformed push: ignore (the next push carries its own request).
         }
       }
-      socket.onclose = () => {
-        if (closed) return
+      current.onclose = () => {
+        if (closed || socket !== current) return
+        socket = null
         stopHeartbeat()
         // A socket that stayed up past the base delay was a real connection:
         // its drop restarts the series at the base delay instead of inheriting
@@ -248,7 +264,7 @@ export function useHostFeeds(feeds: {
         const delay = Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS)
         retry = window.setTimeout(connect, delay)
       }
-      socket.onerror = () => { socket?.close() }
+      current.onerror = () => { current.close() }
     }
     connect()
     return () => {

@@ -19,7 +19,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import type { Context, SidebarSessionList } from '../src/context-types.ts'
-import type { SidebarStore } from '../src/client/state.ts'
+import { allStateLeaves, createSidebarStore, type SidebarStore } from '../src/client/state.ts'
+import { createBetterSidebarService, type BetterSidebarService } from '../src/client/service.ts'
 import { useHostFeeds } from '../src/client/sidebar/use-host-feeds.ts'
 import { renderRoot, setupReactAct } from './test-utils.ts'
 
@@ -75,9 +76,12 @@ class FakeSocket {
 }
 
 /** The only hook input the agent-opens effect reads. */
-function mountFeeds(sessionId = 'session-1'): ReturnType<typeof renderRoot> {
-  const ctx = { get: () => undefined } as unknown as Context
-  const store = {
+function mountFeeds(
+  sessionId = 'session-1',
+  sidebar?: { store: SidebarStore; service: BetterSidebarService },
+): ReturnType<typeof renderRoot> {
+  const ctx = { get: (name: string) => name === 'betterSidebar' ? sidebar?.service : undefined } as unknown as Context
+  const store = sidebar?.store ?? {
     getPrefs: () => ({ agentOpenTools: true }),
     markUnread: () => {},
   } as unknown as SidebarStore
@@ -109,6 +113,42 @@ afterEach(() => {
 })
 
 describe('agent-opens push socket', () => {
+  it('opens and refreshes the registered tab in the subscribed session', () => {
+    const sessionId = 'tool-session'
+    const store = createSidebarStore()
+    store.setSession(sessionId)
+    const service = createBetterSidebarService(store)
+    const activated = vi.fn()
+    service.registerTab({ id: 'fixture:result', single: true, title: 'Result', component: () => null, onActivate: activated })
+    service.registerTab({ id: 'fixture:other', title: 'Other', component: () => null })
+    const mounted = mountFeeds(sessionId, { store, service })
+    const socket = socketAt(0)
+    socket.open()
+    const send = (tab: object, target = sessionId): void => {
+      socket.receive(JSON.stringify({ kind: 'tab', sessionId: target, tab }))
+    }
+    const state = () => store.getSnapshot().state!
+
+    expect(store.getPrefs().agentOpenTools).toBe(false)
+    send({ type: 'fixture:result' }, 'other-session')
+    expect(allStateLeaves(state()).flatMap(leaf => leaf.tabs)).not.toContainEqual(expect.objectContaining({ type: 'fixture:result' }))
+
+    send({ type: 'fixture:result', path: 'query-1', title: 'First result', params: { rows: 1 } })
+    expect(state().panels.bottom.open).toBe(true)
+    expect(allStateLeaves(state())).toContainEqual(expect.objectContaining({ active: 'fixture:result' }))
+    service.openTab({ type: 'fixture:other' })
+    send({ type: 'fixture:result', path: 'query-2', title: 'New result', params: { rows: 2 }, focus: false })
+    expect(allStateLeaves(state())).toContainEqual(expect.objectContaining({ active: 'fixture:other' }))
+    expect(activated).not.toHaveBeenCalled()
+
+    send({ type: 'fixture:result' })
+    const leaf = allStateLeaves(state()).find(pane => pane.active === 'fixture:result')
+    const result = { id: 'fixture:result', type: 'fixture:result', title: 'New result', path: 'query-2', meta: { rows: 2 } }
+    expect(leaf?.tabs.filter(tab => tab.type === 'fixture:result')).toEqual([result])
+    expect(activated).toHaveBeenCalledWith(result, { sessionId })
+    mounted.unmount()
+  })
+
   it('connects to the session-scoped endpoint', () => {
     const mounted = mountFeeds()
     expect(FakeSocket.instances).toHaveLength(1)
