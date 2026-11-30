@@ -172,6 +172,7 @@ export function PaneView(props: PaneViewProps) {
       ref={paneRef}
       className={clsx(css.pane, dropZone !== null && css.paneDrop)}
       data-dsh-pane={leaf.id}
+      tabIndex={-1}
     >
       {dropZone !== null && (
         <>
