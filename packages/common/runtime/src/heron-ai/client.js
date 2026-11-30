@@ -259,9 +259,9 @@ window.__ModuleLoader__.load({
       .heron-ai-model-provider-setup{display:block;width:100%;min-height:30px;padding:5px 7px 5px 29px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
       .heron-ai-model-provider-setup:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
       .heron-ai-model-brand{display:inline-block;width:16px;height:16px;flex:none;object-fit:contain}
-      .heron-ai-model-brand[data-placement="group"]{width:12px;height:12px;margin:0 0 0 2px}
-      [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-brand)+[data-menu-group]{margin-top:4px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l2)}
-      [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-brand)>[data-menu-group-heading]{padding-top:6px;padding-bottom:4px;color:var(--dsw-alias-label-secondary)}
+      .heron-ai-model-group{display:none}
+      [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-group)+[data-menu-group]{margin-top:4px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l2)}
+      [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-group)>[data-menu-group-heading]{padding-top:8px;padding-bottom:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-tertiary)}
       .heron-ai-model-credits{flex:none;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover);border-radius:4px;padding:1px 5px;font-size:11px}
       .heron-ai-model-provider-setup:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-border-l3));outline-offset:-2px}
       [data-heron-ai-acp-mcp=true]>section>div:first-of-type{display:none!important}
@@ -336,9 +336,10 @@ window.__ModuleLoader__.load({
         }, sharedProvider(provider) ? '公共额度' : '配置 Token')))
       })
       // Model menu: brand marks, credit multipliers and the provider-qualified caption.
-      // Group headings space their icon 8px from the label, options 6px; the heading icon gives back 2px so the
-      // provider name lines up with the model names below it.
+      // Provider headings are text only, so brand marks identify model rows alone; the hidden marker
+      // only scopes the heading and separator styles to this menu.
       const ModelBrand = ({ provider, model, placement }) => {
+        if (placement === 'group') return h('span', { className: 'heron-ai-model-group', 'aria-hidden': true })
         const key = model?.metadata?.brand ?? provider?.id
         const id = key === 'deepseek-official' || key === 'deepseek-account' ? 'deepseek' : key
         const source = id === undefined ? undefined : brandAssets[id]
