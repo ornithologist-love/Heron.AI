@@ -311,9 +311,7 @@
 }
 
 /* The hairline sits on the edge facing the conversation column. */
-.panel[data-dsh-panel='left'] { border-right: 1px solid var(--dsw-alias-border-l2); }
 .panel[data-dsh-panel='right'] { border-left: 1px solid var(--dsw-alias-border-l2); }
-.panel[data-dsh-panel='top'] { border-bottom: 1px solid var(--dsw-alias-border-l2); }
 
 .panel[data-dsh-panel='bottom'] {
   border-top: 1px solid var(--dsw-alias-border-l2);
@@ -442,23 +440,19 @@ body[data-dsh-sidebar-dragging] .panel {
   opacity: 0.8;
 }
 
-.edgeDrop[data-dsh-edge-drop='left'],
 .edgeDrop[data-dsh-edge-drop='right'] {
   top: 0;
   bottom: 0;
   width: 12px;
 }
 
-.edgeDrop[data-dsh-edge-drop='top'],
 .edgeDrop[data-dsh-edge-drop='bottom'] {
   left: 0;
   right: 0;
   height: 12px;
 }
 
-.edgeDrop[data-dsh-edge-drop='left'] { left: 0; }
 .edgeDrop[data-dsh-edge-drop='right'] { right: 0; }
-.edgeDrop[data-dsh-edge-drop='top'] { top: 0; }
 .edgeDrop[data-dsh-edge-drop='bottom'] { bottom: 0; }
 
 /* ── Desktop drag-region opt-out ──────────────────────────────────────── */

@@ -36,11 +36,14 @@ import {
 export const CORNER_AXIS: PanelAxis = 'x'
 
 /** The center column's live geometry, as distances from each viewport edge. */
+/** One edge of the center column's box (all four exist even though only right and bottom dock). */
+export type ColumnEdge = 'left' | 'right' | 'top' | 'bottom'
+
 export interface ColumnGeometry {
   /** Viewport edge → the column's border box edge, px. */
-  box: Record<PanelSide, number>
+  box: Record<ColumnEdge, number>
   /** The column's current (possibly mid-transition) margin on each side, px. */
-  margin: Record<PanelSide, number>
+  margin: Record<ColumnEdge, number>
 }
 
 /** Geometry before the column has been measured: the full viewport, no margins. */
@@ -94,11 +97,14 @@ export function panelPlacement(
   side: PanelSide,
   column: ColumnGeometry,
   keyboardInset: number,
-): Partial<Record<PanelSide, number>> {
+): Partial<Record<ColumnEdge, number>> {
   const meta = PANEL_SIDE_META[side]
   const own = Math.max(0, column.box[side] - column.margin[side]) + (meta.followsKeyboard ? keyboardInset : 0)
-  const placement: Partial<Record<PanelSide, number>> = { [side]: own }
+  const placement: Partial<Record<ColumnEdge, number>> = { [side]: own }
   if (meta.axis !== CORNER_AXIS) {
+    // The bottom panel spans the column's width: the host navigation on the
+    // left and the corner-owning right panel both stay outside it.
+    placement.left = column.box.left
     for (const cross of PANEL_SIDES) {
       if (PANEL_SIDE_META[cross].axis === CORNER_AXIS) placement[cross] = column.box[cross]
     }

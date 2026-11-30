@@ -34,8 +34,10 @@ import {
   DEFAULT_PANEL_SIDE,
   PANEL_SIDES,
   PANEL_SIDE_META,
+  RETIRED_PANEL_SIDES,
   bySide,
   clampPanelSize,
+  foldRetiredTabs,
   makeEmptyPanel,
   type PanelSide,
   type PanelState,
@@ -117,9 +119,7 @@ export const BUILTIN_PRESETS: readonly WorkbenchPreset[] = [
     builtin: true,
     labelKey: 'layoutPresetDefault',
     panels: {
-      left: { open: false, size: PANEL_SIDE_META.left.defaultSize, slotTypes: [] },
       right: { open: false, size: PANEL_SIDE_META.right.defaultSize, slotTypes: [] },
-      top: { open: false, size: PANEL_SIDE_META.top.defaultSize, slotTypes: [] },
       bottom: { open: false, size: PANEL_SIDE_META.bottom.defaultSize, slotTypes: [] },
     },
     floats: [],
@@ -130,9 +130,7 @@ export const BUILTIN_PRESETS: readonly WorkbenchPreset[] = [
     builtin: true,
     labelKey: 'layoutPresetCoding',
     panels: {
-      left: { open: true, size: 280, slotTypes: ['editor'] },
-      right: { open: true, size: 420, slotTypes: ['git'] },
-      top: { open: false, size: PANEL_SIDE_META.top.defaultSize, slotTypes: [] },
+      right: { open: true, size: 420, slotTypes: ['editor', 'git'] },
       bottom: { open: true, size: 220, slotTypes: ['terminal-bottom'] },
     },
     floats: [],
@@ -143,9 +141,7 @@ export const BUILTIN_PRESETS: readonly WorkbenchPreset[] = [
     builtin: true,
     labelKey: 'layoutPresetFocus',
     panels: {
-      left: { open: false, size: PANEL_SIDE_META.left.defaultSize, slotTypes: [] },
       right: { open: false, size: PANEL_SIDE_META.right.defaultSize, slotTypes: [] },
-      top: { open: false, size: PANEL_SIDE_META.top.defaultSize, slotTypes: [] },
       bottom: { open: false, size: PANEL_SIDE_META.bottom.defaultSize, slotTypes: [] },
     },
     floats: [],
@@ -214,7 +210,7 @@ export function extractSessionOnlyTabs(state: SidebarState): Array<{ side: Panel
 
 /**
  * Extract the workspace-persistable snapshot from a live `SidebarState`:
- * keeps four-sided panel geometry, split trees, floating windows, and
+ * keeps docked panel geometry, split trees, floating windows, and
  * workspace/tool tabs while stripping session-only (`sidechat` / `diff`) tabs.
  */
 export function extractWorkspaceLayout(state: SidebarState, presetId?: string): PersistedWorkspaceLayout {
@@ -483,16 +479,22 @@ export function sanitizeLayoutDoc(
       const p = entry as Record<string, unknown>
       const name = typeof p.name === 'string' && p.name.trim() !== '' ? p.name.trim() : id
       const rawPanels = p.panels !== null && typeof p.panels === 'object' ? p.panels as Record<string, unknown> : {}
+      const slotTypesOf = (key: string): TabType[] => {
+        const s = rawPanels[key] !== null && typeof rawPanels[key] === 'object' ? rawPanels[key] as Record<string, unknown> : {}
+        return Array.isArray(s.slotTypes) ? (s.slotTypes as unknown[]).filter((t): t is string => typeof t === 'string' && t !== '') : []
+      }
       const panels = bySide(side => {
         const s = rawPanels[side] !== null && typeof rawPanels[side] === 'object'
           ? rawPanels[side] as Record<string, unknown>
           : {}
+        // A preset saved while left / top still docked folds those slots into the side replacing them.
+        const retired = (Object.keys(RETIRED_PANEL_SIDES) as Array<keyof typeof RETIRED_PANEL_SIDES>)
+          .filter(key => RETIRED_PANEL_SIDES[key] === side)
+        const retiredOpen = retired.some(key => (rawPanels[key] as Record<string, unknown> | undefined)?.open === true)
         return {
-          open: s.open === true,
+          open: s.open === true || retiredOpen,
           size: typeof s.size === 'number' && Number.isFinite(s.size) ? s.size : PANEL_SIDE_META[side].defaultSize,
-          slotTypes: Array.isArray(s.slotTypes)
-            ? (s.slotTypes as unknown[]).filter((t): t is string => typeof t === 'string' && t !== '')
-            : [],
+          slotTypes: [...new Set([...slotTypesOf(side), ...retired.flatMap(slotTypesOf)])],
         }
       })
       const floats: WorkbenchPreset['floats'] = []
@@ -539,6 +541,16 @@ export function sanitizeLayoutDoc(
           tree: stripSessionTabsFromTree(tree),
         }
       })
+      for (const retired of Object.keys(RETIRED_PANEL_SIDES) as Array<keyof typeof RETIRED_PANEL_SIDES>) {
+        const rawSide = rawPanels[retired] !== null && typeof rawPanels[retired] === 'object'
+          ? rawPanels[retired] as Record<string, unknown>
+          : undefined
+        const retiredTree = rawSide === undefined ? undefined : sanitizeTree(rawSide.tree)
+        if (retiredTree === undefined) continue
+        const side = RETIRED_PANEL_SIDES[retired]
+        panels[side] = foldRetiredTabs(panels[side], allPanes(stripSessionTabsFromTree(retiredTree)).flatMap(pane => pane.tabs),
+          rawSide?.open === true)
+      }
       const floats: PersistedFloatingWindow[] = []
       if (Array.isArray(ws.floats)) {
         for (const rawFloat of ws.floats) {

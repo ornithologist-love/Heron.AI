@@ -1,5 +1,5 @@
 /**
- * Data-driven Panel model: the four docking sides, their geometry table, and
+ * Data-driven Panel model: the docking sides, their geometry table, and
  * the cross-panel DockTree operations.
  *
  * `PANEL_SIDES` is the ONLY enumeration of sides — rendering, persistence,
@@ -25,10 +25,33 @@ import {
   type SplitDirection,
 } from './dock-tree.ts'
 
-/** The four docking sides, in render / iteration order. */
-export const PANEL_SIDES = ['left', 'right', 'top', 'bottom'] as const
+/**
+ * The docking sides, in render / iteration order. Only the right and bottom
+ * edges dock: the left edge belongs to the host's navigation sidebar and the
+ * top edge to its title bar, so a panel there reads as navigation or chrome
+ * and pushes the conversation's reading start.
+ */
+export const PANEL_SIDES = ['right', 'bottom'] as const
 
 export type PanelSide = typeof PANEL_SIDES[number]
+
+/** Sides earlier versions docked, and the side their tabs and opens now land on. */
+export const RETIRED_PANEL_SIDES: Readonly<Record<'left' | 'top', PanelSide>> = { left: 'right', top: 'bottom' }
+
+/**
+ * Append tabs restored from a retired side's tree to `panel`'s root pane
+ * (skipping ids already there); the panel opens when the retired one was open.
+ */
+export function foldRetiredTabs(panel: PanelState, tabs: readonly SidebarTab[], open: boolean): PanelState {
+  if (tabs.length === 0) return panel
+  const root = firstPane(panel.tree)
+  const tree = mapPane(panel.tree, root.id, (leaf) => {
+    const present = new Set(leaf.tabs.map(tab => tab.id))
+    leaf.tabs = [...leaf.tabs, ...tabs.filter(tab => !present.has(tab.id))]
+    leaf.active ??= tabs[0]!.id
+  })
+  return { ...panel, tree, open: panel.open || open }
+}
 
 /** `x`: the side's size is a width; `y`: a height. */
 export type PanelAxis = 'x' | 'y'
@@ -50,7 +73,7 @@ export interface PanelSideMeta {
   /** The axis the size runs along. */
   axis: PanelAxis
   /** The panel edge carrying the resize strip (the edge facing the column). */
-  handle: PanelSide
+  handle: 'left' | 'top'
   /** `+1`: dragging the handle toward larger coordinates grows the panel; `-1`: shrinks it. */
   grow: 1 | -1
   /** Size of a fresh panel, px. */
@@ -73,20 +96,10 @@ export interface PanelSideMeta {
 
 /** The single geometry table every Panel consumer reads. */
 export const PANEL_SIDE_META: Readonly<Record<PanelSide, PanelSideMeta>> = {
-  left: {
-    axis: 'x', handle: 'right', grow: 1, defaultSize: 300, minSize: 200,
-    cssVar: '--dsh-sidebar-left', followsKeyboard: false,
-    expandLabel: 'expandLeftPanel', collapseLabel: 'collapseLeftPanel', iconTransform: 'none', slide: 'translateX(-102%)',
-  },
   right: {
     axis: 'x', handle: 'left', grow: -1, defaultSize: 440, minSize: 260,
     cssVar: '--dsh-sidebar-right', followsKeyboard: false,
     expandLabel: 'expandRightPanel', collapseLabel: 'collapseRightPanel', iconTransform: 'scaleX(-1)', slide: 'translateX(102%)',
-  },
-  top: {
-    axis: 'y', handle: 'bottom', grow: 1, defaultSize: 220, minSize: 120,
-    cssVar: '--dsh-sidebar-top', followsKeyboard: false,
-    expandLabel: 'expandTopPanel', collapseLabel: 'collapseTopPanel', iconTransform: 'rotate(90deg)', slide: 'translateY(-102%)',
   },
   bottom: {
     axis: 'y', handle: 'top', grow: -1, defaultSize: 220, minSize: 120,

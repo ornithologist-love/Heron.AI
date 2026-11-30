@@ -13,12 +13,12 @@
 
 ---
 
-## 0. 承载面：插件自有的四向停靠面板
+## 0. 承载面：插件自有的右侧 / 底部停靠面板
 
-插件不再寄宿 DSH 原生右侧栏：`src/client/native/*` 与 service 上的原生写入面已移除。你的 tab 渲染在插件自己的工作台里——`left` / `right` / `top` / `bottom` 四个 `Panel` 以及浮动窗口，每个容器托管一棵 `DockTree`，全部状态统一由 `SidebarStore` 管理。对接入代码而言仍然只调用 `ctx.betterSidebar`：
+插件不再寄宿 DSH 原生右侧栏：`src/client/native/*` 与 service 上的原生写入面已移除。你的 tab 渲染在插件自己的工作台里——`right` / `bottom` 两个 `Panel` 以及浮动窗口（左侧留给会话侧栏、顶部留给标题栏，不停靠面板），每个容器托管一棵 `DockTree`，全部状态统一由 `SidebarStore` 管理。对接入代码而言仍然只调用 `ctx.betterSidebar`：
 
 - `registerTab` / `registerFileViewer` 签名不变；**不再为你的类型注册 DSH 原生 tab 类型或 guide 条目**；
-- `openTab` / `openFile` 一律写 store：`OpenTabSeed.target` 指定方位（`'left' | 'right' | 'top' | 'bottom'`）；省略 = 用户最后聚焦的格所在面板（没有则底部）；`'side'` = 右侧面板里**新分出的一格**（`openTabBeside`）；`bottomOnly` 类型无论传什么都落底部；
+- `openTab` / `openFile` 一律写 store：`OpenTabSeed.target` 指定方位（`'right' | 'bottom'`；旧调用方传的 `'left'` / `'top'` 仍被接受，分别落到右侧 / 底部）；省略 = 用户最后聚焦的格所在面板（没有则底部）；`'side'` = 右侧面板里**新分出的一格**（`openTabBeside`）；`bottomOnly` 类型无论传什么都落底部；
 - `updateTab` / `closeTab` / `activateTab` / `hasTab` 只认 store 里的 tab id；`sessionId` / `scope` 指向不在屏的会话时走定向通道（写该会话自己的布局，不发布、不通知）；
 - `OpenTabSeed.reveal: false`（只放置、不聚焦，后台激活用）与配套的 `clearUnread(type, sessionId)`（消除「有新页面」红点）照旧，均 **v0.25.0+**。
 
@@ -932,11 +932,11 @@ interface OpenTabSeed {
   /** JSON 可序列化的自定义状态，随 tab 持久化（刷新后原样恢复）；
    *  undefined = 不改，null = 显式清除 */
   meta?: unknown
-  /** 落点。四个停靠面板方位之一（`'left' | 'right' | 'top' | 'bottom'`，left / top
-   *  落到插件对应方位的面板；省略 = 用户最后聚焦的格
+  /** 落点。停靠面板方位（`'right' | 'bottom'`）；工作台不再停靠左侧与顶部，
+   *  旧调用方传的 `'left'` / `'top'` 分别落到右侧 / 底部。省略 = 用户最后聚焦的格
    *  所在面板（没有则底部）。`bottomOnly` 类型无论传什么都落底部。
    *  **'side' = 右侧面板里新分出的一格**（在其活动格旁按行分栏，并展开右侧面板）。*/
-  target?: 'left' | 'right' | 'top' | 'bottom' | 'side'
+  target?: 'right' | 'bottom' | 'left' | 'top' | 'side'
   /** 这次打开是否允许**聚焦**。缺省 true——面向消费者的打开都是「给我
    *  看这个」。后台激活（新子代理 / 新后台任务）传 false：宿主只把页面放进去、
    *  不抢焦点，读者正在看的那一页因此活下来，调用方改用未读红点提示（见
@@ -1549,7 +1549,7 @@ better-sidebar 的内置 tab 和 viewer 就是参考实现（"吃狗粮"），�
 - **`src/client/builtins/`**：6 个内置 tab（tabs.tsx）+ 3 个内置 viewer（viewers.tsx）的注册代码 + 聚合与 disposer 生命周期（index.ts）；Office / 表格 / 图片 / PDF 预览**不在插件里**（宿主的 `ui-sidebar-documentpreview` 负责，见 §5.4）
 - **`src/client/service.ts`**：`BetterSidebarService` 接口 + `createBetterSidebarService` 工厂实现（含匹配算法、dedupe、createTab、启用态 gating）
 - **`src/client/Sidebar.tsx`**：底部工作台外壳 + `TabContent` 分发（查 `getTab` → 调 descriptor.component；未注册 → `<OrphanedTab/>`）、`+` 菜单构建（order 排序 + available disabled + 禁用过滤）
-- **`src/client/dock/`**：四向停靠面板的数据层（`PANEL_SIDES` / `PANEL_SIDE_META` / `DockTree` 算子）
+- **`src/client/dock/`**：右侧 / 底部停靠面板的数据层（`PANEL_SIDES` / `PANEL_SIDE_META` / `DockTree` 算子）
 - **`src/client/sidebar/panel-toggles.tsx`**：面板开合按钮（注册进 DSH 会话头 utilities 槽）
 - **`src/client/SideCardSection.tsx`**：声明式设置页（注册表驱动清单 + 嵌套设置行 + 开关持久化）
 - **`src/client/api.ts`**：`/sidebar` API 的封装（复制其 fetch 模式到你的插件）

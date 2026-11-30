@@ -5,13 +5,11 @@
  * Every panel squeezes the conversation column ([data-dsh-center-col], tagged
  * by useCenterColumn via center-column.ts) on its own side through the
  * `<html>` variable named by its PANEL_SIDE_META entry (`cssVar`):
- * `--dsh-sidebar-left` / `-right` / `-top` / `-bottom` become the column's
+ * `--dsh-sidebar-right` / `-bottom` become the column's
  * margin on that side. A collapsed panel pushes 0px.
  */
 #root [data-dsh-center-col] {
-  margin-left: var(--dsh-sidebar-left, 0px);
   margin-right: var(--dsh-sidebar-right, 0px);
-  margin-top: var(--dsh-sidebar-top, 0px);
   margin-bottom: var(--dsh-sidebar-bottom, 0px);
   min-height: 0;
   min-width: 0;

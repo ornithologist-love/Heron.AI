@@ -4,7 +4,7 @@
  * `PANEL_SIDE_META`) after the panel claims its size. A stale persisted size
  * (or a cap at the full viewport) would squeeze the column to nothing, and a
  * closed panel pushes 0. `panelPlacement` puts each panel against the column's
- * live geometry: own edge on the margin edge, corners owned by the x axis.
+ * live geometry: own edge on the margin edge, corners owned by the right panel.
  */
 import { describe, expect, it } from 'vitest'
 import { PANEL_AXES, PANEL_SIDES, PANEL_SIDE_META } from '../src/client/dock/panel-state.ts'
@@ -25,11 +25,11 @@ describe('panelPushSize', () => {
 
   it('passes a size that fits through unchanged', () => {
     expect(panelPushSize({ side: 'bottom', open: true, size: 220, viewport })).toBe(220)
-    expect(panelPushSize({ side: 'left', open: true, size: 300, viewport })).toBe(300)
+    expect(panelPushSize({ side: 'right', open: true, size: 300, viewport })).toBe(300)
   })
 
   it('pushes 0 when the viewport is already smaller than the reserve', () => {
-    expect(panelPushSize({ side: 'top', open: true, size: 220, viewport: { width: 1200, height: 200 } })).toBe(0)
+    expect(panelPushSize({ side: 'bottom', open: true, size: 220, viewport: { width: 1200, height: 200 } })).toBe(0)
     expect(panelPushSize({ side: 'right', open: true, size: 220, viewport: { width: 200, height: 800 } })).toBe(0)
   })
 
@@ -40,25 +40,23 @@ describe('panelPushSize', () => {
 })
 
 describe('panelPlacement', () => {
-  // A column pushed 300 from the left and 200 from the bottom, inside an app
-  // frame whose own chrome leaves 60px on the left.
+  // A column pushed 300 from the right and 200 from the bottom, inside an app
+  // frame whose host navigation leaves 360px on the left.
   const column: ColumnGeometry = {
-    box: { left: 360, right: 0, top: 0, bottom: 200 },
-    margin: { left: 300, right: 0, top: 0, bottom: 200 },
+    box: { left: 360, right: 300, top: 0, bottom: 200 },
+    margin: { left: 0, right: 300, top: 0, bottom: 200 },
   }
 
   it('anchors a panel\'s own edge on the column margin edge', () => {
-    expect(panelPlacement('left', column, 0)).toEqual({ left: 60 })
     expect(panelPlacement('right', column, 0)).toEqual({ right: 0 })
   })
 
-  it('spans top / bottom only between the corner-owning left / right panels', () => {
-    expect(panelPlacement('bottom', column, 0)).toEqual({ bottom: 0, left: 360, right: 0 })
-    expect(panelPlacement('top', column, 0)).toEqual({ top: 0, left: 360, right: 0 })
+  it('spans the bottom panel across the column, inside the host navigation and the corner-owning right panel', () => {
+    expect(panelPlacement('bottom', column, 0)).toEqual({ bottom: 0, left: 360, right: 300 })
   })
 
   it('lifts only the keyboard-following side above the software keyboard', () => {
     expect(panelPlacement('bottom', column, 30).bottom).toBe(30)
-    expect(panelPlacement('top', column, 30).top).toBe(0)
+    expect(panelPlacement('right', column, 30).right).toBe(0)
   })
 })

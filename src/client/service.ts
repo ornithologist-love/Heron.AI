@@ -25,7 +25,7 @@ import {
   activateTab as activateTabReducer, allStateLeaves, closeTab as closeTabReducer,
   activeSide, containerOfPane, openDockTab, openTabBeside, openTabInFloat, openTabInPanel, patchTab, type DockTabPlacement,
   stateLeafWithTab, tabOpenIn, updatePanel,
-  BOTTOM_ONLY_SIDE, DEFAULT_PANEL_SIDE, SIDE_OPEN_SIDE,
+  BOTTOM_ONLY_SIDE, DEFAULT_PANEL_SIDE, RETIRED_PANEL_SIDES, SIDE_OPEN_SIDE,
   type PanelSide, type SidebarSnapshot, type SidebarState, type SidebarStore, type SidebarTab, type TabType,
 } from './state.ts'
 import { baseName, extOf } from './paths.ts'
@@ -670,7 +670,7 @@ export interface OpenTabSeed {
    * freshly split pane of the right panel. A path-less editor seed is the file
    * explorer page, so `'side'` only changes where a path seed lands.
    */
-  target?: PanelSide | 'side'
+  target?: PanelSide | keyof typeof RETIRED_PANEL_SIDES | 'side'
   /**
    * Whether the open may FOCUS what it opens (default true). Defaults to
    * true — every consumer-facing open means "show me this". A background
@@ -1319,7 +1319,7 @@ export function createBetterSidebarService(
     const resolveSide = (state: SidebarState): PanelSide => {
       if (descriptor.bottomOnly === true) return BOTTOM_ONLY_SIDE
       if (seed.target === 'side') return SIDE_OPEN_SIDE
-      if (seed.target !== undefined) return seed.target
+      if (seed.target !== undefined) return seed.target in RETIRED_PANEL_SIDES ? RETIRED_PANEL_SIDES[seed.target as keyof typeof RETIRED_PANEL_SIDES] : seed.target as PanelSide
       return activeSide(state)
     }
     const land = (state: SidebarState, tab: SidebarTab): SidebarState => {

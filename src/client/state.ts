@@ -35,7 +35,9 @@ import {
   SIDE_OPEN_SIDE,
   PANEL_SIDES,
   PANEL_SIDE_META,
+  RETIRED_PANEL_SIDES,
   bySide,
+  foldRetiredTabs,
   clampPanelSize,
   findPanelOfPane,
   findTabLocation,
@@ -108,6 +110,7 @@ export {
   DEFAULT_WORKSPACE_KEY,
   PANEL_SIDES,
   PANEL_SIDE_META,
+  RETIRED_PANEL_SIDES,
   SIDE_OPEN_SIDE,
   findPanelOfPane,
   findTabLocation,
@@ -834,7 +837,7 @@ const LEGACY_PANEL_FIELDS: Readonly<Partial<Record<PanelSide, { open: string; si
 }
 
 /** One side's persisted fields: the `panels` entry, else the legacy flat fields. */
-function persistedPanel(record: Record<string, unknown>, side: PanelSide): { open: unknown; size: unknown; tree: unknown } {
+function persistedPanel(record: Record<string, unknown>, side: PanelSide | keyof typeof RETIRED_PANEL_SIDES): { open: unknown; size: unknown; tree: unknown } {
   const panels = record.panels !== null && typeof record.panels === 'object'
     ? record.panels as Record<string, unknown>
     : undefined
@@ -843,7 +846,7 @@ function persistedPanel(record: Record<string, unknown>, side: PanelSide): { ope
     const panel = entry as Record<string, unknown>
     return { open: panel.open, size: panel.size, tree: panel.tree }
   }
-  const legacy = LEGACY_PANEL_FIELDS[side]
+  const legacy = (LEGACY_PANEL_FIELDS as Partial<Record<string, { open: string; size: string; tree: string }>>)[side]
   if (legacy === undefined) return { open: undefined, size: undefined, tree: undefined }
   return { open: record[legacy.open], size: record[legacy.size], tree: record[legacy.tree] }
 }
@@ -875,6 +878,13 @@ export function sanitizeState(parsed: unknown): SidebarState | undefined {
       tree: pruneEmptyPanes(sanitizeNode(raw.tree, seen, reid) ?? makeEmptyPane()),
     }
   })
+  // Left and top no longer dock: their tabs join the root pane of the side
+  // that replaces them, which opens if the retired panel was open.
+  for (const [retired, side] of Object.entries(RETIRED_PANEL_SIDES) as Array<[keyof typeof RETIRED_PANEL_SIDES, PanelSide]>) {
+    const raw = persistedPanel(record, retired)
+    const tree = sanitizeNode(raw.tree, seen, reid)
+    panels[side] = foldRetiredTabs(panels[side], tree === undefined ? [] : allPanes(tree).flatMap(pane => pane.tabs), raw.open === true)
+  }
 
   // Floating windows (Step 3+): missing or malformed entries degrade safely
   // without breaking legacy layouts; empty floats are pruned on load.

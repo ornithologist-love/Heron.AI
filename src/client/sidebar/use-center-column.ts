@@ -22,7 +22,6 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { resolveCenterColumn } from '../center-column.ts'
-import { PANEL_SIDES } from '../dock/panel-state.ts'
 import { UNMEASURED_COLUMN, type ColumnGeometry } from '../layout-push.ts'
 
 function pixels(value: string): number {
@@ -65,8 +64,8 @@ export function useCenterColumn(
       box: { left: rect.left, right: window.innerWidth - rect.right, top: rect.top, bottom: window.innerHeight - rect.bottom },
       margin: { left: 0, right: 0, top: 0, bottom: 0 },
     }
-    for (const side of PANEL_SIDES) {
-      geometry.margin[side] = pixels(style.getPropertyValue(`margin-${side}`))
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+      geometry.margin[edge] = pixels(style.getPropertyValue(`margin-${edge}`))
     }
     columnRef.current = geometry
     onMeasure(geometry)

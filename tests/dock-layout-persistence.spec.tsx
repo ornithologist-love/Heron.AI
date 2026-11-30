@@ -86,14 +86,14 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     const mem = makeMemoryPort()
     const store = createSidebarStore(mem.port)
 
-    // Session 1 in Workspace A: open left/bottom panels, resize left, open editor + sidechat + diff, float a tool tab.
+    // Session 1 in Workspace A: open right/bottom panels, resize right, open editor + sidechat + diff, float a tool tab.
     store.setSession('s1')
     store.setWorkspace('E:\\SampleWorkspace')
     await store.hydrateLayout()
     store.reduce(s => {
-      let next = togglePanel(s, 'left')
-      next = setPanelSize(next, 'left', 340)
-      next = openTabInPanel(next, 'left', { id: 'editor:/a.cpp', type: 'editor', title: 'a.cpp', path: '/a.cpp' })
+      let next = togglePanel(s, 'right')
+      next = setPanelSize(next, 'right', 340)
+      next = openTabInPanel(next, 'right', { id: 'editor:/a.cpp', type: 'editor', title: 'a.cpp', path: '/a.cpp' })
       next = openTabInPanel(next, 'right', { id: 'sidechat:thread-1', type: 'sidechat', title: 'Side Chat', meta: { threadId: 'thread-1' } })
       next = openTabInPanel(next, 'right', { id: 'diff:1', type: 'diff', title: 'Diff' })
       next = openTabInPanel(next, 'bottom', { id: 'ue-stream:1', type: 'ue-pixel-stream', title: 'UE5 Stream' })
@@ -109,9 +109,9 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     store.setSession('s2')
     store.setWorkspace('e:/sampleworkspace/')
     const s2 = store.getSnapshot().state!
-    expect(s2.panels.left.open).toBe(true)
-    expect(s2.panels.left.size).toBe(340)
-    expect(allLeaves(s2.panels.left.tree)[0]!.tabs.map(t => t.id)).toEqual(['editor:/a.cpp'])
+    expect(s2.panels.right.open).toBe(true)
+    expect(s2.panels.right.size).toBe(340)
+    expect(allLeaves(s2.panels.right.tree)[0]!.tabs.map(t => t.id)).toEqual(['editor:/a.cpp'])
     expect(s2.floats).toHaveLength(1)
     expect(allLeaves(s2.floats[0]!.tree)[0]!.tabs.map(t => t.id)).toEqual(['ue-stream:1'])
     // Session-only tabs (`sidechat`, `diff`) MUST NOT leak into Session 2.
@@ -123,7 +123,7 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     store.setSession('s3')
     store.setWorkspace('E:\\OtherRepo')
     const s3 = store.getSnapshot().state!
-    expect(s3.panels.left.open).toBe(false)
+    expect(s3.panels.right.open).toBe(false)
     expect(s3.floats).toHaveLength(0)
 
     // Simulate full Desktop restart on a brand-new port (empty localStorage, fresh SidebarStore reading from host port
@@ -134,8 +134,8 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     await Promise.resolve()
     await Promise.resolve()
     const restored = restarted.getSnapshot().state!
-    expect(restored.panels.left.open).toBe(true)
-    expect(restored.panels.left.size).toBe(340)
+    expect(restored.panels.right.open).toBe(true)
+    expect(restored.panels.right.size).toBe(340)
     expect(restored.floats).toHaveLength(1)
     expect(allLeaves(restored.floats[0]!.tree)[0]!.tabs.map(t => t.id)).toEqual(['ue-stream:1'])
   })
@@ -149,7 +149,6 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     // Apply built-in Coding preset.
     store.applyPreset('coding')
     const afterCoding = store.getSnapshot().state!
-    expect(afterCoding.panels.left.open).toBe(true)
     expect(afterCoding.panels.right.open).toBe(true)
     expect(afterCoding.panels.bottom.open).toBe(true)
 
@@ -163,7 +162,6 @@ describe('Workspace-scoped layout persistence & session isolation', () => {
     store.setSession('s2')
     store.setWorkspace('E:\\BrandNewWS')
     const s2 = store.getSnapshot().state!
-    expect(s2.panels.left.open).toBe(true)
     expect(s2.panels.right.open).toBe(true)
     expect(s2.panels.bottom.open).toBe(true)
 
@@ -309,7 +307,7 @@ describe('Lossless preset reconcile (0 unmounts) & LayoutPresetMenu UI', () => {
     ) as HTMLButtonElement
     expect(codingItem).toBeDefined()
     act(() => { codingItem.click() })
-    expect(store.getSnapshot().state!.panels.left.open).toBe(true)
+    expect(store.getSnapshot().state!.panels.right.open).toBe(true)
     expect(store.getSnapshot().state!.panels.bottom.open).toBe(true)
 
     // Re-open menu -> Save current layout as preset -> enter name -> submit.

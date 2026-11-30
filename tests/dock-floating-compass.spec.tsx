@@ -56,7 +56,7 @@ class FakeWebSocket {
 }
 
 const tab = (id: string): SidebarTab => ({ id, type: 'editor', title: id })
-const rootPane = (state: SidebarState, side: 'left' | 'right' | 'top' | 'bottom'): string =>
+const rootPane = (state: SidebarState, side: 'right' | 'bottom'): string =>
   allLeaves(state.panels[side].tree)[0]!.id
 
 describe('FloatingWindowState reducers & persistence', () => {
@@ -92,11 +92,11 @@ describe('FloatingWindowState reducers & persistence', () => {
       expect(s.floats[0]!.tree.kind === 'split' && s.floats[0]!.tree.sizes[0]).toBeCloseTo(0.6)
     }
 
-    // Dock entire floating window back into left panel.
-    s = dockFloat(s, s.floats[0]!.id, 'left')
+    // Dock entire floating window back into the bottom panel.
+    s = dockFloat(s, s.floats[0]!.id, 'bottom')
     expect(s.floats).toHaveLength(0)
-    expect(s.panels.left.open).toBe(true)
-    expect(allLeaves(s.panels.left.tree)[0]!.tabs.map(t => t.id)).toEqual(['t1', 't2'])
+    expect(s.panels.bottom.open).toBe(true)
+    expect(allLeaves(s.panels.bottom.tree)[0]!.tabs.map(t => t.id)).toEqual(['t1', 't2'])
   })
 
   it('auto-prunes a floating window when its last tab is closed or moved away', () => {
@@ -108,10 +108,10 @@ describe('FloatingWindowState reducers & persistence', () => {
     expect(afterClose.floats).toHaveLength(0)
     expect(tabOpenIn(afterClose, 'only')).toBe(false)
 
-    const afterMove = moveTabToEdge(s, paneId, 'only', { side: 'top' }, 'center')
+    const afterMove = moveTabToEdge(s, paneId, 'only', { side: 'right' }, 'center')
     expect(afterMove.floats).toHaveLength(0)
-    expect(afterMove.panels.top.open).toBe(true)
-    expect(allLeaves(afterMove.panels.top.tree)[0]!.tabs.map(t => t.id)).toEqual(['only'])
+    expect(afterMove.panels.right.open).toBe(true)
+    expect(allLeaves(afterMove.panels.right.tree)[0]!.tabs.map(t => t.id)).toEqual(['only'])
   })
 
   it('raises focused float zIndex and updates clamped bounds', () => {

@@ -1,17 +1,14 @@
 /**
- * Combined center-column protection: the OPEN panels of one axis together
- * must leave the conversation column its axis reserve (x: width − 320,
- * y: height − 280), not just each panel on its own.
+ * Center-column protection: an open panel must leave the conversation column
+ * its axis reserve (x: width − 320, y: height − 280). Only the right (x) and
+ * bottom (y) edges dock, so each axis holds at most one panel.
  *
- * - `fitPanelSizes` (static layout): an overflowing axis shrinks its open
- *   panels proportionally, holding each at its `minSize` while the minimums
- *   still fit, and dropping the minimums (pure proportion) when they do not.
- *   Closed panels take no space.
- * - `panelSizeLimit` + `clampPanelSize(…, limit)` (drag): the dragged panel
- *   yields — it stops where the column would drop under its reserve, and the
- *   panel across the column keeps its drawn size.
- * - `panelPushSizes`: the pushes written to the layout variables follow the
- *   combined fit, and a closed panel pushes 0.
+ * - `fitPanelSizes` (static layout): an open panel is drawn at its requested
+ *   size capped to the axis space; a closed panel takes no space and reports
+ *   its single-panel cap for its slide-in.
+ * - `panelSizeLimit` + `clampPanelSize(…, limit)` (drag): a drag stops where
+ *   the column would drop under its reserve, never under the panel's minSize.
+ * - `panelPushSizes`: an open panel pushes its fitted size, a closed one 0.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -39,6 +36,13 @@ function panels(open: Partial<Record<PanelSide, number>>, closed: Partial<Record
   })
 }
 
+describe('docking sides', () => {
+  it('docks only the right and bottom edges, one per axis', () => {
+    expect([...PANEL_SIDES]).toEqual(['right', 'bottom'])
+    expect(PANEL_SIDES.map(side => PANEL_SIDE_META[side].axis)).toEqual(['x', 'y'])
+  })
+})
+
 describe('axisAvailable', () => {
   it('is the viewport extent minus the axis reserve, never negative', () => {
     expect(axisAvailable('x', viewport)).toBe(xAvailable)
@@ -49,136 +53,57 @@ describe('axisAvailable', () => {
 })
 
 describe('fitPanelSizes (static layout)', () => {
-  it('passes sizes through when the open panels of an axis fit together', () => {
-    const fitted = fitPanelSizes(panels({ left: 300, right: 440, top: 200, bottom: 220 }), viewport)
-    expect(fitted).toEqual({ left: 300, right: 440, top: 200, bottom: 220 })
+  it('passes sizes through when they fit', () => {
+    expect(fitPanelSizes(panels({ right: 440, bottom: 220 }), viewport)).toEqual({ right: 440, bottom: 220 })
   })
 
-  it('shrinks left + right proportionally so the column keeps 320px', () => {
-    // 600 + 600 = 1200 > 880: each gets half.
-    const fitted = fitPanelSizes(panels({ left: 600, right: 600 }), viewport)
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(xAvailable)
-    expect(fitted.left).toBe(440)
-    expect(fitted.right).toBe(440)
-    expect(viewport.width - fitted.left - fitted.right).toBeGreaterThanOrEqual(PANEL_AXES.x.reserve)
-  })
-
-  it('keeps the requested ratio when shrinking', () => {
-    // 400 : 800 → 880 split 1 : 2.
-    const fitted = fitPanelSizes(panels({ left: 400, right: 800 }), viewport)
-    expect(fitted.left).toBe(Math.floor(400 * 880 / 1200))
-    expect(fitted.right).toBe(Math.floor(800 * 880 / 1200))
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(xAvailable)
-  })
-
-  it('shrinks top + bottom so the column keeps 280px', () => {
-    const fitted = fitPanelSizes(panels({ top: 400, bottom: 400 }), viewport)
-    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(yAvailable)
-    expect(viewport.height - fitted.top - fitted.bottom).toBeGreaterThanOrEqual(PANEL_AXES.y.reserve)
-    expect(fitted.top).toBe(260)
-    expect(fitted.bottom).toBe(260)
-  })
-
-  it('axes are independent: an overflowing y axis never touches x', () => {
-    const fitted = fitPanelSizes(panels({ left: 300, right: 300, top: 500, bottom: 500 }), viewport)
-    expect(fitted.left).toBe(300)
-    expect(fitted.right).toBe(300)
-    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(yAvailable)
-  })
-
-  it('holds a panel at its minSize while the minimums still fit', () => {
-    // Proportional share of left would be 880 * 220 / 2220 ≈ 87 < 200 (min).
-    const fitted = fitPanelSizes(panels({ left: 220, right: 2000 }), viewport)
-    expect(fitted.left).toBe(PANEL_SIDE_META.left.minSize)
-    expect(fitted.right).toBe(xAvailable - PANEL_SIDE_META.left.minSize)
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(xAvailable)
-  })
-
-  it('drops the minimums on a viewport too small for them: the reserve wins', () => {
-    // width 700 → 380 available, minimums 200 + 260 = 460 do not fit.
-    const small = { width: 700, height: 800 }
-    const fitted = fitPanelSizes(panels({ left: 300, right: 300 }), small)
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(axisAvailable('x', small))
-    expect(fitted.left).toBe(190)
-    expect(fitted.right).toBe(190)
-  })
-
-  it('a closed panel takes no space from the open one on its axis', () => {
-    const fitted = fitPanelSizes(panels({ right: 800 }, { left: 600 }), viewport)
-    expect(fitted.right).toBe(800)
-    // …and is reported at its single-panel cap for its slide-in.
-    expect(fitted.left).toBe(600)
-  })
-
-  it('caps a single oversize panel at the axis space like the per-panel clamp', () => {
-    const fitted = fitPanelSizes(panels({ bottom: 10_000 }), viewport)
+  it('caps an oversize panel so the column keeps its reserve', () => {
+    const fitted = fitPanelSizes(panels({ right: 10_000, bottom: 10_000 }), viewport)
+    expect(fitted.right).toBe(xAvailable)
     expect(fitted.bottom).toBe(yAvailable)
   })
 
+  it('a closed panel reports its single-panel cap for its slide-in', () => {
+    expect(fitPanelSizes(panels({}, { right: 600 }), viewport).right).toBe(600)
+  })
+
   it('treats non-finite sizes as nothing', () => {
-    const fitted = fitPanelSizes(panels({ left: Number.NaN, right: Number.POSITIVE_INFINITY }), viewport)
-    expect(fitted.left).toBe(0)
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(xAvailable)
+    expect(fitPanelSizes(panels({ right: Number.NaN }), viewport).right).toBe(0)
   })
 
   it.each([
     { width: 1920, height: 1080 },
     { width: 1024, height: 700 },
-    { width: 800, height: 600 },
     { width: 500, height: 400 },
   ])('never leaves the column under its reserve at $width×$height', (box) => {
-    for (const sizes of [[200, 260], [600, 600], [300, 2000], [5000, 5000]] as const) {
-      const fitted = fitPanelSizes(panels({ left: sizes[0], right: sizes[1], top: sizes[0], bottom: sizes[1] }), box)
-      expect(fitted.left + fitted.right).toBeLessThanOrEqual(axisAvailable('x', box))
-      expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(axisAvailable('y', box))
+    for (const size of [200, 600, 5000]) {
+      const fitted = fitPanelSizes(panels({ right: size, bottom: size }), box)
+      expect(fitted.right).toBeLessThanOrEqual(axisAvailable('x', box))
+      expect(fitted.bottom).toBeLessThanOrEqual(axisAvailable('y', box))
     }
   })
 })
 
 describe('panelSizeLimit + clampPanelSize limit (drag)', () => {
-  it('lets a lone panel reach the single-panel cap', () => {
-    const state = panels({ right: 440 })
-    const limit = panelSizeLimit('right', state, fitPanelSizes(state, viewport), viewport)
-    expect(limit).toBe(xAvailable)
-    expect(clampPanelSize('right', 10_000, viewport, limit)).toBe(xAvailable)
-  })
-
-  it('stops the dragged panel where the column would drop under its reserve; the other holds still', () => {
-    const state = panels({ left: 300, right: 440 })
+  it('lets a panel reach the axis cap and no further', () => {
+    const state = panels({ right: 440, bottom: 220 })
     const fitted = fitPanelSizes(state, viewport)
-    const limit = panelSizeLimit('right', state, fitted, viewport)
-    expect(limit).toBe(xAvailable - 300)
-    const dragged = clampPanelSize('right', 10_000, viewport, limit)
-    expect(dragged).toBe(580)
-    expect(fitted.left + dragged).toBeLessThanOrEqual(xAvailable)
-    // The left panel's drawn size is untouched by the drag.
-    expect(fitPanelSizes({ ...state, right: { open: true, size: dragged } }, viewport).left).toBe(300)
+    expect(panelSizeLimit('right', state, fitted, viewport)).toBe(xAvailable)
+    expect(panelSizeLimit('bottom', state, fitted, viewport)).toBe(yAvailable)
+    expect(clampPanelSize('right', 10_000, viewport, xAvailable)).toBe(xAvailable)
   })
 
-  it('a closed panel across the column does not limit the drag', () => {
-    const state = panels({ top: 200 }, { bottom: 400 })
-    expect(panelSizeLimit('top', state, fitPanelSizes(state, viewport), viewport)).toBe(yAvailable)
-  })
-
-  it('reads the OTHER panel at its drawn (fitted) size, not its stored size', () => {
-    const state = panels({ top: 2000, bottom: 2000 })
-    const fitted = fitPanelSizes(state, viewport)
-    expect(panelSizeLimit('top', state, fitted, viewport)).toBe(yAvailable - fitted.bottom)
-  })
-
-  it('never clamps under minSize, and an absent limit keeps the old behavior', () => {
-    expect(clampPanelSize('left', 500, viewport, 50)).toBe(PANEL_SIDE_META.left.minSize)
-    expect(clampPanelSize('left', 10_000, viewport)).toBe(xAvailable)
-    expect(clampPanelSize('left', 10_000, viewport, Number.POSITIVE_INFINITY)).toBe(xAvailable)
+  it('never clamps under minSize, and an absent limit uses the single-panel cap', () => {
+    expect(clampPanelSize('right', 500, viewport, 50)).toBe(PANEL_SIDE_META.right.minSize)
+    expect(clampPanelSize('right', 10_000, viewport)).toBe(xAvailable)
+    expect(clampPanelSize('right', 10_000, viewport, Number.POSITIVE_INFINITY)).toBe(xAvailable)
   })
 })
 
 describe('panelPushSizes', () => {
-  it('pushes the combined fit for open panels and 0 for closed ones', () => {
-    const pushes = panelPushSizes(panels({ left: 600, right: 600 }, { top: 220, bottom: 220 }), viewport)
-    expect(pushes.left + pushes.right).toBeLessThanOrEqual(xAvailable)
-    expect(pushes.top).toBe(0)
+  it('pushes the fitted size for an open panel and 0 for a closed one', () => {
+    const pushes = panelPushSizes(panels({ right: 10_000 }, { bottom: 220 }), viewport)
+    expect(pushes.right).toBe(xAvailable)
     expect(pushes.bottom).toBe(0)
-    for (const side of PANEL_SIDES) expect(pushes[side]).toBeGreaterThanOrEqual(0)
   })
 })
