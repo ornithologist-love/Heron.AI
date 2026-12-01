@@ -828,16 +828,14 @@ export function SideCardSection({ store, service }: SideCardSectionProps) {
         >
           <span className={css.cardTop}>
             {props.icon !== null && props.icon !== undefined && (
-              <span className={css.cardIconChip}>{props.icon}</span>
+              <span className={css.cardIcon}>{props.icon}</span>
             )}
             <span className={css.cardTitle}>{props.title}</span>
-            {props.enabled && (
-              <span className={css.cardSwitch} aria-hidden="true">
-                <span className={css.cardSwitchTrack}>
-                  <span className={css.cardSwitchThumb} />
-                </span>
+            <span className={css.cardSwitch} aria-hidden="true">
+              <span className={css.cardSwitchTrack}>
+                <span className={css.cardSwitchThumb} />
               </span>
-            )}
+            </span>
           </span>
           <span className={css.cardDesc}>{props.desc}</span>
         </button>
@@ -966,7 +964,7 @@ export function SideCardSection({ store, service }: SideCardSectionProps) {
             onClick={() => { setAddPluginsOpen('tab') }}
           >
             <span className={css.cardTop}>
-              <span className={css.cardIconChip}>
+              <span className={css.cardIcon}>
                 <IconPlusOutlineRegular size={16} />
               </span>
               <span className={css.cardTitle}>{t('addPluginsTabCard')}</span>
@@ -1005,7 +1003,7 @@ export function SideCardSection({ store, service }: SideCardSectionProps) {
             onClick={() => { setAddPluginsOpen('viewer') }}
           >
             <span className={css.cardTop}>
-              <span className={css.cardIconChip}>
+              <span className={css.cardIcon}>
                 <IconPlusOutlineRegular size={16} />
               </span>
               <span className={css.cardTitle}>{t('addPluginsViewerCard')}</span>

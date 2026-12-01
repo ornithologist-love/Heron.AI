@@ -173,43 +173,44 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Responsive inventory: as many small cards per row as the width allows. */
+/* Responsive inventory: native two-column settings card grid (collapses to 1 column on narrow screens). */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-/* One small toggle card (visual chrome; the interactive part is .cardMain).
-   A uniform min-height keeps every inventory card the same height across
-   rows whether or not it carries a settings strip (strip cards are
-   naturally taller); overflow:hidden clips the strip to the card's radius. */
+@media (max-width: 540px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Native DSH settings card: --dsw-alias-settings-card-fill/stroke + --dsw-radius-xl. */
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 106px;
+  min-width: 0;
+  min-height: 96px;
   overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: transparent;
+  border-radius: var(--dsw-radius-xl);
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  background: var(--dsw-alias-settings-card-fill);
   font: inherit;
   color: inherit;
-  cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 
-/* Hover affordance on disabled cards only (enabled cards are already lit). */
-.card:not(.cardOn):hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-label-dimmed);
+@media (hover: hover) {
+  .card:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
-/* Enabled = highlighted: a SOFTENED brand border (color-mix, the icon-chip
-   precedent) + tinted fill — full-strength brand reads harsh at card scale. */
 .cardOn {
-  border-color: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 45%, transparent);
-  background: var(--dsw-alias-interactive-bg-active);
+  /* Native cards stay neutral instead of painting a heavy brand border;
+     the right-hand switch communicates enabled/disabled state. */
 }
 
 /* The card's switch: the whole main area (top row + desc) flips the feature.
@@ -219,9 +220,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  padding: 12px;
+  padding: 12px 14px;
   border: 0;
   border-radius: inherit;
   background: transparent;
@@ -233,8 +234,8 @@
 
 .cardMain:focus-visible,
 .cardSettings:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-l4);
-  outline-offset: 2px;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .cardTop {
@@ -242,37 +243,30 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 28px;
+  min-height: 20px;
 }
 
-/* The icon sits in a rounded chip: brand-tinted while the card is on,
-   neutral (layer-2 fill + hairline) while off. */
-.cardIconChip {
+/* Clean inline icon (matches native DSH settings rows/cards without a tinted box). */
+.cardIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-tertiary);
+  transition: color 0.12s ease;
 }
 
-.cardOn .cardIconChip {
-  border-color: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 35%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 12%, transparent);
-  color: var(--dsw-alias-button-primary-fill);
+.cardOn .cardIcon {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .cardTitle {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 20px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -282,10 +276,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* The compact on/off switch knob at the card's far right (enabled only):
-   the card itself is the toggle (aria-pressed on .cardMain), so this is a
-   PURELY VISUAL switch — same track/thumb geometry as the row switches,
-   one size down. Off cards show no knob (neutral card = off). */
+/* Compact switch indicator at the card's far right (always visible so on/off
+   state reads directly like native DSH Switch rows). */
 .cardSwitch {
   display: inline-flex;
   align-items: center;
@@ -300,8 +292,8 @@
   padding: 2px;
   box-sizing: border-box;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
-  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l3);
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -324,9 +316,18 @@
   background: var(--dsw-alias-bg-layer-3);
 }
 
+/* Metadata identity chip matching PluginInventorySettingsTab (.cardIdentity). */
 .cardDesc {
-  font-size: 11px;
-  line-height: 16px;
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-xs);
+  padding: 1px 6px;
+  background: var(--dsw-alias-bg-module-platform);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -334,72 +335,77 @@
 }
 
 /* The "add plugin" card: same grid cell / chrome as the inventory cards
-   (it shares .card), but a DASHED border — the repo's first dashed surface;
-   the hover accent follows the existing drag-drop dashed outlines
-   (sidebar.module.css .dropCenter / .tabBarDrop). */
+   (it shares .card), with a subtle dashed border. */
 .addCard {
   align-items: flex-start;
-  padding: 12px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
   border-style: dashed;
-  border-color: var(--dsw-alias-border-l2);
+  border-color: var(--dsw-alias-settings-card-stroke);
+  background: transparent;
   text-align: left;
+  cursor: pointer;
 }
 
-.addCard:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-interactive-bg-hover-accent);
-  color: var(--dsw-alias-label-primary);
+.addCard .cardTitle {
+  color: var(--dsw-alias-label-secondary);
 }
 
-.addCard:hover .cardTitle {
-  color: var(--dsw-alias-label-primary);
+.addCard .cardDesc {
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  white-space: normal;
 }
 
-.addCard:hover .cardIconChip {
-  border-color: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 35%, transparent);
-  color: var(--dsw-alias-button-primary-fill);
+@media (hover: hover) {
+  .addCard:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    border-color: var(--dsw-alias-border-l3);
+  }
+
+  .addCard:hover .cardTitle,
+  .addCard:hover .cardIcon {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .addCard:focus-visible {
-  outline: 2px solid var(--dsw-alias-border-l4);
-  outline-offset: 2px;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .cardOn .cardDesc {
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The settings strip: a labeled full-width footer across the card's bottom
-   edge (gear icon + "功能设置" text), hairline-separated from the toggle
-   area. This is the SECONDARY settings entry — it must be discoverable at
-   rest (not a hover-only ghost), so it keeps a steady secondary-ink label
-   and answers hover with the brand-accent tint + brand ink. */
+/* The settings strip: a clean hairline-separated footer across the card's
+   bottom edge, styled with native DSH neutral hover tokens. */
 .cardSettings {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border: 0;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 500;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.cardOn .cardSettings {
-  border-top-color: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 18%, transparent);
-}
-
-.cardSettings:hover {
-  background: var(--dsw-alias-interactive-bg-hover-accent);
-  color: var(--dsw-alias-brand-primary);
+@media (hover: hover) {
+  .cardSettings:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 /* Settings-row recipe (the DSH General section rows): title/desc left,
