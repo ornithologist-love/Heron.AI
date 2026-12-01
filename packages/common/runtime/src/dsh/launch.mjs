@@ -224,6 +224,7 @@ export async function launchDsh(options, include) {
     { id: 'mcp-manager', disabled: true },
     // The product layer itself stays selected; the plugin page shows it read-only.
     { id: 'plugin-manager', config: { protectedBundles: [PRODUCT_BUNDLE, ...options.hostPackageBundle ? [options.hostPackageBundle] : []] } },
+    // Keep the Web profile's ui-schedule enabled: Better Sidebar provides its right-Sidebar services.
     // One stuck tool must not hold a turn forever; waiting tools (questions, subagents, jobs) are exempt.
     { id: 'tools', config: { maxCallMs: 5 * 60_000 } },
     // The Web profile ships the right-Sidebar Browser disabled; HeronAI opts in (iframe tabs, user-only, no model tools).
