@@ -39,6 +39,7 @@ export function nodeDotState(state: TasksNodeState): StateDotState {
   switch (state) {
     case 'running': return 'ongoing'
     case 'idle': return 'idle'
+    case 'stopped': return 'idle'
     case 'done': return 'done'
     case 'error': return 'error'
   }
@@ -46,6 +47,7 @@ export function nodeDotState(state: TasksNodeState): StateDotState {
 
 /** The short state word of a node (the meta line's second token). */
 export function stateLabel(state: TasksNodeState): string {
+  if (state === 'stopped') return t('workflowCancelled')
   const key: CopyKey = state === 'running'
     ? 'tasksStateRunning'
     : state === 'idle'
@@ -166,6 +168,7 @@ export function modeLabel(mode: TasksAgentNode['mode']): string | undefined {
   switch (mode) {
     case 'one-shot': return t('subagentModeOneShot')
     case 'continuable': return t('subagentModeContinuable')
+    case 'external':
     case 'unknown':
     case undefined: return undefined
   }

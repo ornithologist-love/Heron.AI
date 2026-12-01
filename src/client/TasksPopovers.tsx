@@ -67,6 +67,7 @@ function stateKey(state: TasksAgentNode['state']): CopyKey {
     case 'running': return 'tasksStateRunning'
     case 'idle': return 'tasksStateIdle'
     case 'done': return 'tasksStateDone'
+    case 'stopped': return 'workflowCancelled'
     case 'error': return 'tasksStateError'
   }
 }

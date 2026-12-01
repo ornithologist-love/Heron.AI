@@ -24,6 +24,7 @@
  */
 import type {
   SidebarSessionSummary,
+  SidebarSessionList,
   SidebarSubagentAddress,
   SidebarSubagentCatalogEntry,
   SidebarTeamTaskView,
@@ -36,7 +37,7 @@ import type { SessionMetrics } from './session-metrics.ts'
 import type { TeamMemberRow } from './team-projection.ts'
 
 /** Display state of one agent node (drives the dot + fold candidacy). */
-export type TasksNodeState = 'running' | 'idle' | 'done' | 'error'
+export type TasksNodeState = 'running' | 'idle' | 'done' | 'stopped' | 'error'
 
 /** One shared task as a node shows it (the board owns the full editing). */
 export interface TasksNodeTask {
@@ -141,6 +142,7 @@ export interface TasksModelInput {
   rootId: string
   currentSessionId: string
   live: Readonly<Record<string, SidebarChildLiveView | undefined>>
+  externalSubagentStatuses?: SidebarSessionList['externalSubagentStatuses']
   /**
    * Per-session token usage and turn timing, keyed by session id (the same
    * shape as {@link TasksModelInput.live}). Both are host projections, so a
@@ -302,7 +304,7 @@ function memberOutcomeState(outcome: 'completed' | 'failed' | 'cancelled' | unde
  */
 export function buildTasksModel(input: TasksModelInput): TasksNode[] {
   const {
-    byId, catalogs, rootId, currentSessionId, live, runs, teamMembers, folded, foldedIds,
+    byId, catalogs, rootId, currentSessionId, live, externalSubagentStatuses, runs, teamMembers, folded, foldedIds,
   } = input
   const expandedGroups = input.expandedGroups
   const metrics = input.metrics
@@ -372,27 +374,21 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
       if (entry.label?.startsWith('Side: ') ?? false) continue
       seen.add(entry.id)
       const team = teamOf(entry.id)
-      // DSH 0.1.7's catalog row carries the identity only: the live channel
-      // reports EVERY child with an explicit `running` flag, and a row keeps
-      // its disclosure unless its own catalog is known-empty.
       const view = childLive(live, entry.id)
-      // …but that flag is SESSION RESIDENCY, not "an agent is running": the
-      // host's own field doc says it means "recursive catalog listing observed
-      // a resident Session … does not encode a durable outcome or guarantee
-      // continuation delivery". After a crash-restart, opening a child's
-      // history retains its session WITHOUT starting an agent, so residency
-      // reads `running` for a child nothing is driving (issue #800: the card
-      // showed 运行中 with a live preview line for an interrupted subagent).
-      // The session summary's `running` is the authoritative run bit — the root
-      // card below reads it, so does DSH's own subagent dropdown, and
-      // ./subagent-lineage.ts already counts descendants from it — so it wins
-      // whenever the host reports the field; the catalog flag stays the
-      // fallback for a deployment whose summaries do not carry it.
-      const running = summary?.running ?? (view?.running === true)
+      const external = entry.mode === 'external'
+      const externalStatus = externalSubagentStatuses?.[entry.id]
+      const externalState = externalStatus?.parentSessionId === parentId ? externalStatus.state : undefined
+      // Polling sees Session residency for local children. Their Session summary
+      // supplies the Agent's running bit; external processes use the control feed.
+      const running = external
+        ? externalSubagentStatuses === undefined ? view?.running === true : externalState === 'running'
+        : summary?.running ?? (view?.running === true)
       const activity: 'running' | 'inactive' = running ? 'running' : 'inactive'
       const state: TasksNodeState = activity === 'running'
         ? 'running'
-        : team !== undefined ? teamState(team.status) : 'done'
+        : external && externalState === 'stopped'
+          ? 'stopped'
+          : team !== undefined ? teamState(team.status) : 'done'
       agentChildren.push({
         kind: 'agent',
         id: entry.id,
@@ -409,8 +405,8 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
         ...(metrics?.[entry.id] !== undefined ? { metrics: metrics[entry.id] } : {}),
         ...(team !== undefined ? { team } : {}),
         ...(tasksByNode.get(entry.id) !== undefined ? { tasks: tasksByNode.get(entry.id) } : {}),
-        hasChildren: !isKnownLeaf(catalogs, entry.id),
-        childAddress: { parentSessionId: parentId, childSessionId: entry.id, mode: entry.mode },
+        hasChildren: !external && !isKnownLeaf(catalogs, entry.id),
+        ...(entry.mode === 'external' ? {} : { childAddress: { parentSessionId: parentId, childSessionId: entry.id, mode: entry.mode } }),
       })
     }
 
@@ -544,7 +540,7 @@ export function buildTasksModel(input: TasksModelInput): TasksNode[] {
   for (let index = out.length - 1; index >= 0; index -= 1) {
     const node = out[index]!
     const children = childrenById.get(node.id) ?? []
-    const known = node.kind === 'workflow' || catalogs[node.id]?.state === 'ready'
+    const known = node.kind === 'workflow' || node.mode === 'external' || catalogs[node.id]?.state === 'ready'
       || (node.synthesized === true && node.childAddress === undefined && catalogs[node.id] === undefined)
     const ownSettled = node.kind === 'workflow'
       ? node.run.status !== 'running'

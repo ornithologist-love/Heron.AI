@@ -283,7 +283,7 @@ export function TasksTree(props: TasksTreeProps): ReactNode {
             className={clsx(
               css.treeRow,
               node.current && css.treeRowActive,
-              (node.state === 'done' || node.state === 'error') && !node.current && css.treeRowSettled,
+              (node.state === 'done' || node.state === 'stopped' || node.state === 'error') && !node.current && css.treeRowSettled,
             )}
             onClick={(event) => { onNodeInfo(node, event.currentTarget) }}
             onKeyDown={(event) => {

@@ -709,7 +709,7 @@ function renderAgentNode(
   clickAllowed: () => boolean,
   onFold?: (node: TasksAgentNode) => void,
 ): ReactNode {
-  const settled = node.state === 'done' || node.state === 'error'
+  const settled = node.state === 'done' || node.state === 'stopped' || node.state === 'error'
   return (
     <div
       key={node.id}
@@ -749,7 +749,7 @@ const AgentCardContents = memo(function AgentCardContents(props: {
   onFold: ((node: TasksAgentNode) => void) | undefined
 }): ReactNode {
   const { node, onOpenTask, onFold } = props
-  const settled = node.state === 'done' || node.state === 'error'
+  const settled = node.state === 'done' || node.state === 'stopped' || node.state === 'error'
   /**
    * Whether this card offers its own fold chevron. A WAITING member counts:
    * it is not executing either, and the chevron is the reader's own trigger

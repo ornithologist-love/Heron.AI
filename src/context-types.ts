@@ -333,7 +333,7 @@ export interface SidebarAgentsService {
  *  read-only descendant enumeration this plugin needs is mirrored. */
 export interface SidebarSubagentsService {
   /**
-   * Enumerate the root's complete session-backed subagent tree in stable
+   * Enumerate the root's subagent tree in stable
    * pre-order without loading or resuming an Agent (mirror of
    * `SubagentRuntime.listDescendants`).
    */
@@ -350,7 +350,7 @@ export type SidebarSubagentDescendantEntry =
     id: string
     activity: 'running' | 'inactive'
     hasChildren: boolean
-    mode: 'one-shot' | 'continuable'
+    mode: 'one-shot' | 'continuable' | 'external'
     label?: string
     parentId: string
     depth: number
@@ -518,6 +518,11 @@ export interface SidebarSessionHandle {
 /** The client session list snapshot the sidebar subscribes to. */
 export interface SidebarSessionList {
   byId: Record<string, SidebarSessionSummary>
+  /** Host control-stream status for external catalog entries, keyed by child id. */
+  externalSubagentStatuses?: Readonly<Record<string, {
+    readonly parentSessionId: string
+    readonly state: 'running' | 'completed' | 'stopped'
+  }>>
   /**
    * Host-computed projection values per session (DSH 0.1.7). The only field
    * this plugin reads is `subagentCatalog`, the direct-child list the 0.1.6
@@ -585,7 +590,7 @@ export interface SidebarSubagentCatalogEntry {
   /** Epoch ms the child was created. */
   createdAt: number
   /** `unknown` keeps a child visible without claiming continuation support. */
-  mode: 'one-shot' | 'continuable' | 'unknown'
+  mode: 'one-shot' | 'continuable' | 'external' | 'unknown'
   /** Mode-specific label; continuable children always carry one. */
   label?: string
   /**
