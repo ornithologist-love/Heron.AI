@@ -6,6 +6,8 @@
 
 ### Unreleased
 
+- External plugins can provide a default workbench layout for matching workspaces on first open. Users can also apply these layouts from the Layout Presets menu.
+
 - Side chats use the host’s conversation view, composer, and attachments. The tab can switch between past threads, reopen archived threads, and save a thread as a main conversation.
 
 - The workbench now docks panels only on the right and bottom edges; the left and top panels are gone. The left edge belongs to the session sidebar and the top edge to the title bar, so a panel there read as navigation or chrome and pushed the conversation's reading start. Tabs saved in a left / top panel move to the right / bottom, layout presets merge the same way, and plugins opening with `target: 'left' | 'top'` land right / bottom. Splits inside a panel are unchanged.

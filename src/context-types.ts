@@ -32,8 +32,18 @@
  */
 import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import type { BetterSidebarService } from './client/service.ts'
+import type { WorkbenchPreset } from './client/dock/layout-persistence.ts'
 import type { BetterSidebarHost } from './host-tab-contract.ts'
 import type { ProcessActivitySummary } from './process-activity.ts'
+
+/** A plugin-owned layout preset and its optional first-open workspace matcher. */
+export interface ExternalWorkspacePreset {
+  id: string
+  name: string
+  match?: (workspace: { workspaceKey: string; workspacePath?: string }) => boolean
+  panels: WorkbenchPreset['panels']
+  floats?: WorkbenchPreset['floats']
+}
 
 /** The request face route handlers see (structural subset of node's
  *  IncomingMessage: the URL/method/header reads and the async body

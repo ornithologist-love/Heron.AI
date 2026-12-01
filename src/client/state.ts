@@ -79,13 +79,16 @@ import {
   NATIVE_TAB_TYPE,
   listPresets,
   makeEmptyLayoutDoc,
+  matchWorkspacePreset,
   normalizeWorkspaceKey,
   sanitizeLayoutDoc,
   type LayoutStoragePort,
   type PersistedWorkspaceLayout,
+  type RegisteredWorkspacePreset,
   type WorkbenchLayoutDoc,
   type WorkbenchPreset,
 } from './dock/layout-persistence.ts'
+import type { ExternalWorkspacePreset } from '../context-types.ts'
 
 export {
   type DockContainerRef,
@@ -1046,10 +1049,13 @@ export class SidebarStore {
   // ── Workspace-scoped workbench layout & preset persistence ──
   private readonly layoutPort: LayoutStoragePort
   private layoutDoc: WorkbenchLayoutDoc
+  private workspacePresets: readonly RegisteredWorkspacePreset[] = []
   private workspaceKey: string | undefined
+  private workspacePath: string | undefined
   private layoutHydrated = false
   private layoutHydratePromise: Promise<void> | undefined
-  private layoutDirtyBeforeHydrate = false
+  private readonly dirtyWorkspacesBeforeHydrate = new Set<string>()
+  private layoutSavePending = false
   private layoutPersistTimer: number | undefined
 
   constructor(layoutPort: LayoutStoragePort = createDefaultLayoutStoragePort()) {
@@ -1077,62 +1083,65 @@ export class SidebarStore {
     if (this.layoutHydrated) return Promise.resolve()
     if (this.layoutHydratePromise !== undefined) return this.layoutHydratePromise
     this.layoutHydratePromise = Promise.resolve(this.layoutPort.load())
+      .catch(() => null)
       .then((raw) => {
         this.layoutHydrated = true
-        if (raw === null) return
-        const loaded = this.sanitizeDoc(raw)
-        // Preserve any local mutations made before the async host reply arrived.
-        if (this.layoutDirtyBeforeHydrate && this.workspaceKey !== undefined) {
-          const localWs = this.layoutDoc.workspaces[this.workspaceKey]
-          this.layoutDoc = {
-            ...loaded,
-            presets: { ...loaded.presets, ...this.layoutDoc.presets },
-            workspaces: {
-              ...loaded.workspaces,
-              ...(localWs === undefined ? {} : { [this.workspaceKey]: localWs }),
-            },
-          }
-        } else {
-          this.layoutDoc = loaded
-          if (this.workspaceKey !== undefined && this.snapshot.sessionId !== undefined && this.snapshot.state !== undefined) {
-            const applied = this.composeWithWorkspaceLayout(this.snapshot.state, this.workspaceKey)
-            if (applied !== this.snapshot.state) {
-              const sid = this.snapshot.sessionId
-              this.snapshot = { ...this.snapshot, state: applied }
-              this.putSession(sid, applied)
-              this.notify()
-              return
+        const dirty = this.dirtyWorkspacesBeforeHydrate
+        if (raw !== null) {
+          const loaded = this.sanitizeDoc(raw)
+          // Keep layouts explicitly changed in this window while the host read was pending.
+          if (dirty.size > 0) {
+            loaded.presets = { ...loaded.presets, ...this.layoutDoc.presets }
+            for (const key of dirty) {
+              const local = this.layoutDoc.workspaces[key]
+              if (local !== undefined) {
+                loaded.workspaces = { ...loaded.workspaces, [key]: local }
+              }
             }
           }
+          this.layoutDoc = loaded
+        }
+        const key = this.workspaceKey
+        if (key !== undefined && !dirty.has(key)) {
+          this.updateActiveLayout(state => raw === null
+            ? this.applyMatchingWorkspacePreset(state, key)
+            : this.composeWithWorkspaceLayout(state, key))
+        }
+        dirty.clear()
+        if (this.layoutSavePending) {
+          this.layoutSavePending = false
+          this.scheduleLayoutSave()
         }
         this.notify()
-      })
-      .catch(() => {
-        this.layoutHydrated = true
       })
     return this.layoutHydratePromise
   }
 
   /** Bind the active workspace key so layout geometry persists per workspace across sessions. */
-  setWorkspace(rawWorkspaceKey: string | undefined): void {
+  setWorkspace(rawWorkspaceKey: string | undefined, workspacePath?: string): void {
     void this.hydrateLayout()
     const key = normalizeWorkspaceKey(rawWorkspaceKey)
-    if (this.workspaceKey === key) return
     const previousKey = this.workspaceKey
+    if (previousKey === key && this.workspacePath === workspacePath) return
     this.workspaceKey = key
+    this.workspacePath = workspacePath
+    this.updateActiveLayout(state => {
+      if (previousKey === key) return this.applyMatchingWorkspacePreset(state, key)
+      // Keep only session-owned tabs when switching the active session to a different workspace.
+      const base = previousKey === undefined ? state : this.freshSessionBase(state)
+      return this.composeWithWorkspaceLayout(base, key)
+    })
+    this.notify()
+  }
+
+  private updateActiveLayout(compose: (state: SidebarState) => SidebarState): void {
     const sessionId = this.snapshot.sessionId
     const state = this.snapshot.state
     if (sessionId === undefined || state === undefined) return
-    // When switching to a different workspace whose layout has not been saved yet,
-    // start from a fresh workspace base (keeping only this session's own session-only
-    // tabs) so the previous workspace's panels/floats never bleed across workspaces.
-    const switchingWorkspace = previousKey !== undefined && previousKey !== key
-    const base = switchingWorkspace ? this.freshSessionBase(state) : state
-    const next = this.composeWithWorkspaceLayout(base, key)
+    const next = compose(state)
     if (next !== state) {
       this.snapshot = { ...this.snapshot, state: next }
       this.putSession(sessionId, next)
-      this.notify()
     }
   }
 
@@ -1149,14 +1158,41 @@ export class SidebarStore {
     return this.layoutDoc
   }
 
+  getRegisteredWorkspacePresets(): readonly WorkbenchPreset[] {
+    return this.workspacePresets
+  }
+
+  registerWorkspacePreset(preset: ExternalWorkspacePreset): () => void {
+    if (preset.id.trim() === '') {
+      throw new Error('[dsh-better-sidebar] workspace preset id must not be empty')
+    }
+    if (findPreset(this.layoutDoc, preset.id, this.workspacePresets) !== undefined) {
+      throw new Error(`[dsh-better-sidebar] workspace preset "${preset.id}" already registered`)
+    }
+    const registered: RegisteredWorkspacePreset = {
+      id: preset.id, name: preset.name, match: preset.match, panels: preset.panels, floats: preset.floats ?? [],
+    }
+    this.workspacePresets = [...this.workspacePresets, registered]
+    const key = this.workspaceKey
+    if (key !== undefined) {
+      this.updateActiveLayout(state => this.applyMatchingWorkspacePreset(state, key))
+    }
+    this.notify()
+    return () => {
+      if (!this.workspacePresets.includes(registered)) return
+      this.workspacePresets = this.workspacePresets.filter(p => p !== registered)
+      this.notify()
+    }
+  }
+
   getActivePresetId(): string | undefined {
     if (this.workspaceKey === undefined) return this.layoutDoc.defaultPresetId
     return this.layoutDoc.workspaces[this.workspaceKey]?.presetId ?? this.layoutDoc.defaultPresetId
   }
 
-  /** Apply a built-in or user preset losslessly to the active workbench. */
+  /** Apply an available preset losslessly to the active workbench. */
   applyPreset(presetId: string): void {
-    const preset = findPreset(this.layoutDoc, presetId)
+    const preset = findPreset(this.layoutDoc, presetId, this.workspacePresets)
     const sessionId = this.snapshot.sessionId
     const state = this.snapshot.state
     if (preset === undefined || sessionId === undefined || state === undefined) return
@@ -1219,10 +1255,11 @@ export class SidebarStore {
   }
 
   private composeWithWorkspaceLayout(state: SidebarState, workspaceKey: string): SidebarState {
-    const persisted = this.layoutDoc.workspaces[workspaceKey]
-    if (persisted !== undefined) {
-      return applyWorkspaceLayoutToState(state, persisted, currentViewport())
+    if (Object.hasOwn(this.layoutDoc.workspaces, workspaceKey)) {
+      return applyWorkspaceLayoutToState(state, this.layoutDoc.workspaces[workspaceKey]!, currentViewport())
     }
+    const matched = this.applyMatchingWorkspacePreset(state, workspaceKey)
+    if (matched !== state) return matched
     if (this.layoutDoc.defaultPresetId !== 'default') {
       const preset = findPreset(this.layoutDoc, this.layoutDoc.defaultPresetId)
       if (preset !== undefined) {
@@ -1232,9 +1269,20 @@ export class SidebarStore {
     return state
   }
 
+  private applyMatchingWorkspacePreset(state: SidebarState, workspaceKey: string): SidebarState {
+    // A missing local cache entry says nothing about the authoritative Desktop layout.
+    if (!this.layoutHydrated || workspaceKey === DEFAULT_WORKSPACE_KEY
+      || Object.hasOwn(this.layoutDoc.workspaces, workspaceKey)) return state
+    const preset = matchWorkspacePreset(this.workspacePresets, { workspaceKey, workspacePath: this.workspacePath })
+    if (preset === undefined) return state
+    const applied = applyPresetToState(state, preset, currentViewport(), { seedMissingSlots: true })
+    this.recordWorkspaceLayout(applied, preset.id)
+    return applied
+  }
+
   private recordWorkspaceLayout(state: SidebarState, presetId?: string): void {
     if (this.workspaceKey === undefined) return
-    if (!this.layoutHydrated) this.layoutDirtyBeforeHydrate = true
+    if (!this.layoutHydrated) this.dirtyWorkspacesBeforeHydrate.add(this.workspaceKey)
     const keepPreset = presetId ?? this.layoutDoc.workspaces[this.workspaceKey]?.presetId
     const extracted = extractWorkspaceLayout(state, keepPreset)
     this.layoutDoc = {
@@ -1248,6 +1296,11 @@ export class SidebarStore {
   }
 
   private scheduleLayoutSave(): void {
+    if (!this.layoutHydrated) {
+      this.layoutSavePending = true
+      void this.hydrateLayout()
+      return
+    }
     if (typeof window === 'undefined') {
       void this.layoutPort.save(this.layoutDoc)
       return
@@ -1277,11 +1330,16 @@ export class SidebarStore {
     return { ...this.prefs }
   }
 
-  setSession(sessionId: string | undefined, workspaceKey?: string): void {
+  setSession(sessionId: string | undefined, workspaceKey?: string, workspacePath?: string): void {
     if (sessionId !== undefined) void this.hydrateLayout()
-    const nextWsKey = workspaceKey === undefined ? undefined : normalizeWorkspaceKey(workspaceKey)
-    if (nextWsKey !== undefined) this.workspaceKey = nextWsKey
-    if (this.snapshot.sessionId === sessionId) return
+    if (this.snapshot.sessionId === sessionId) {
+      if (workspaceKey !== undefined) this.setWorkspace(workspaceKey, workspacePath)
+      return
+    }
+    if (workspaceKey !== undefined) {
+      this.workspaceKey = normalizeWorkspaceKey(workspaceKey)
+      this.workspacePath = workspacePath
+    }
     if (sessionId === undefined) {
       this.snapshot = { sessionId: undefined, state: undefined, prefs: this.prefs }
     } else {

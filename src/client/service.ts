@@ -1,10 +1,8 @@
 /**
  * The BetterSidebar client service: a registry that external plugins use
- * to contribute sidebar tab types and file previewers. The service is
- * published to the cordis context as `ctx.betterSidebar` (see
- * {@link ../context-types.ts}); consumers declare it in `inject` and call
- * `registerTab` / `registerFileViewer`, both returning a disposer that
- * cordis auto-invokes on fiber disposal (HMR-safe).
+ * to contribute sidebar tab types, file previewers, and workspace presets.
+ * Consumers inject `ctx.betterSidebar` and register through `ctx.effect`,
+ * which runs the returned disposer when the plugin unloads.
  *
  * Design notes:
  * - The registry is synchronous-snapshot (Map + listener set) so React
@@ -20,7 +18,7 @@
  *   then `exts`; `exts: []` is a catch-all that matches any path.
  */
 import type { ReactNode } from 'react'
-import type { Context } from '../context-types.ts'
+import type { Context, ExternalWorkspacePreset } from '../context-types.ts'
 import {
   activateTab as activateTabReducer, allStateLeaves, closeTab as closeTabReducer,
   activeSide, containerOfPane, openDockTab, openTabBeside, openTabInFloat, openTabInPanel, patchTab, type DockTabPlacement,
@@ -52,6 +50,7 @@ export type {
 } from './state.ts'
 export type { SessionScope } from './api.ts'
 export type { SidebarPrefs } from '../prefs-shared.ts'
+export type { ExternalWorkspacePreset } from '../context-types.ts'
 
 /** The row control a declarative setting renders as in the settings popup. */
 export type SidebarSettingToggleType = 'switch' | 'text' | 'number' | 'select' | 'patterns'
@@ -687,6 +686,8 @@ export interface OpenTabSeed {
 export interface BetterSidebarService {
   registerTab(descriptor: TabDescriptor): () => void
   registerFileViewer(descriptor: FileViewerDescriptor): () => void
+  /** Contribute a layout menu entry and optional first-open default (feature `workspacePresets`). */
+  registerWorkspacePreset(preset: ExternalWorkspacePreset): () => void
   registerFileIcon(descriptor: FileIconDescriptor): () => void
   /**
    * Contribute an action to the file tree's row menu (feature `fileActions`).
@@ -952,6 +953,7 @@ export const SIDEBAR_SERVICE_VERSION = '0.33.0'
  *   in the editor header (right of save/reload/tree). Same contract as
  *   `fileActions`: the header supplies the entry point, the owner does the
  *   work.
+ * - 'workspacePresets': registerWorkspacePreset — layout menu and first-open defaults.
  *
  * v0.19.0 REMOVED 'floatWindows': the free-window feature is gone (DSH 0.1.5
  * owns the right column, so the plugin keeps only its bottom workbench).
@@ -974,6 +976,7 @@ export const SIDEBAR_FEATURES = [
   'hostRouteUrl',
   'fileActions',
   'tabActions',
+  'workspacePresets',
 ] as const
 
 /** Run one plugin callback; a throw is logged and never breaks the caller. */
@@ -1534,6 +1537,7 @@ export function createBetterSidebarService(
   const service: BetterSidebarService = {
     registerTab,
     registerFileViewer,
+    registerWorkspacePreset: preset => store.registerWorkspacePreset(preset),
     registerFileIcon,
     registerFileAction,
     registerTabAction,

@@ -88,6 +88,7 @@ export type {
   FileViewerDescriptor,
   FileViewerProps,
   FileFetchStrategy,
+  ExternalWorkspacePreset,
 } from './client/service.ts'
 // The archive disposition helper is exercised directly by the archive specs:
 // the RFC 5987 header shape is its own contract, testable without a mount.

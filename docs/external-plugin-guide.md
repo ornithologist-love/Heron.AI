@@ -43,6 +43,7 @@ better-sidebar 从 v0.4.0 起把自己改造成一个**注册表服务**：
 
 - **新页面（tab）**：注册一种新的侧边栏 tab 类型，出现在侧边栏 `+` 菜单里，用户点击后在自己的分栏里打开你的 React 页面；
 - **文件树行内动作（file action，v0.31.0+）**：往文件树的右键菜单里加一项（可选再加一个行内悬停按钮），拿到的是行的**绝对路径**——适合「上传到云端」「在 X 里打开」这类由你的插件自己完成动作的入口；
+- **工作区布局预设**：向「布局预设」菜单添加布局，也可为匹配的工作区指定首次打开时的布局，见 §7.5。
 - **文件预览器（file viewer）**：注册一种文件类型预览器，让用户在侧边栏打开文件时走你的渲染组件（覆盖或补充内置的 markdown/html/code）。**宿主自己也有文档预览**——DSH 0.1.7 的 `ui-sidebar-documentpreview` 拿走了表格 / PDF / 图片 / Office 等只读格式，本插件因此**拒绝**认领那些扩展名，你的 viewer 也接不到它们（清单与原因见 §5.4）。
 
 内置的 6 个 tab（editor / git——「Git」统一 tab（Source Control 视角 + 本轮文件视角，Git 视角内含只读提交图）/ subagent / sidechat / terminal-bottom / diff）和 5 个 viewer（markdown / html / jsonl / media / code）**自己也是通过同一套 API 注册的**（吃自己的狗粮），所以外部插件的能力与内置功能完全对等。**不再内置 terminal / browser 两个 tab 类型**：DSH 0.1.6 自带右列终端（`ui-sidebar-terminal`、kind `terminal`），浏览器是 0.1.6 的 `ui-sidebar-browser`（kind `browser`，**0.1.7 起只在 desktop profile 挂载**，Web profile 没有这个 kind）；插件的同名类型会让读者看到两份实现。同理，0.1.7 的 `ui-sidebar-documentpreview` 让插件的 image / pdf / Office / 表格预览失去意义，那三个 viewer 描述符（image / pdf / binary-download）已删除。
@@ -98,6 +99,7 @@ import type {
   FileViewerDescriptor,
   FileViewerProps,
   FileFetchStrategy,
+  ExternalWorkspacePreset,
 } from 'dsh-better-sidebar'
 
 // 方式二：子路径（与主入口等价）
@@ -778,6 +780,8 @@ interface BetterSidebarService {
   registerTab(descriptor: TabDescriptor): () => void
   /** 注册文件预览器；返回 disposer */
   registerFileViewer(descriptor: FileViewerDescriptor): () => void
+  /** 注册工作区布局预设（§7.5）；返回 disposer */
+  registerWorkspacePreset(preset: ExternalWorkspacePreset): () => void
   /** 注册自定义文件树/文件 tab 图标（v0.19.0+，features 含 'fileIcons'）；返回 disposer */
   registerFileIcon(descriptor: FileIconDescriptor): () => void
   /** 往文件树行菜单加一项（v0.31.0+，features 含 'fileActions'）；返回 disposer */
@@ -1225,6 +1229,30 @@ if (ctx.betterSidebar.features.includes('tabActions')) {
 
 - **头部不替你做确认**。危险动作的二次确认在 `run` 里自己做。
 - **`path` 的安全边界由你负责**。头部给的是 tab 的路径原文，是否在工作区内、大小限制如何，不在这层——见 §10 的平台约束。
+
+---
+
+### 7.5 工作区布局预设（`workspacePresets`）
+
+在 client half 注入 `betterSidebar`，用 `ctx.effect` 持有 disposer。通过 `dsh-better-sidebar/client/service` 导入 `ExternalWorkspacePreset` 类型。
+
+```ts
+ctx.effect(() => ctx.betterSidebar.registerWorkspacePreset({
+  id: 'my-plugin:project-workbench',
+  name: 'Project workbench',
+  match: ({ workspacePath }) => workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) === 'example',
+  panels: {
+    right: { open: true, size: 400, slotTypes: ['editor'] },
+    bottom: { open: false, size: 220, slotTypes: [] },
+  },
+}))
+```
+
+- `id` 应使用全局唯一的包名前缀。空 id 和重复 id 会抛错。`name` 直接作为菜单标签。
+- `match` 接收规范化的 `workspaceKey` 和宿主提供的可选 `workspacePath`，应同步返回布尔值。首次打开且没有保存布局时，按注册顺序应用第一个返回 `true` 的预设。省略 `match` 的预设只供用户手动应用。谓词抛错时记录错误并继续匹配。
+- 插件晚于工作区加载时，仍可为尚未保存布局的工作区应用预设。调整布局或手动切换预设后，该工作区已经有保存记录，后续注册只更新菜单。
+- `panels` 定义右侧和底部的开合、大小和 tab 类型槽位。可选的 `floats` 定义浮窗的位置、尺寸和槽位。槽位使用已注册的 tab 类型 id。应用预设会保留现有 tab，并补齐缺少的工具槽位。
+- 注册期间，用户可从「布局预设」菜单手动应用该布局。插件卸载或 HMR 会移除菜单项，已应用的工作区布局继续保留。插件的预设定义由插件注册管理。
 
 ---
 

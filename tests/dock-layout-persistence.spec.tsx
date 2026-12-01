@@ -18,6 +18,9 @@
  * - `LayoutPresetMenu` renders beside the 4 panel toggles and allows
  *   switching presets, saving a custom preset, setting default, deleting a
  *   custom preset, and resetting the workspace layout.
+ * - External registrations are disposable menu entries. The first match
+ *   initializes a workspace with no saved layout, including on late registration.
+ *   Authoritative saves and local edits take precedence.
  */
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +35,7 @@ import {
   allStateLeaves,
   createSidebarStore,
   floatTab,
+  makeDefaultState,
   openTabInPanel,
   setPanelSize,
   togglePanel,
@@ -42,9 +46,10 @@ import {
 import {
   WORKBENCH_LAYOUT_LOCAL_KEY,
   createDefaultLayoutStoragePort,
+  extractWorkspaceLayout,
   makeEmptyLayoutDoc,
 } from '../src/client/dock/layout-persistence.ts'
-import { createBetterSidebarService } from '../src/client/service.ts'
+import { createBetterSidebarService, type ExternalWorkspacePreset } from '../src/client/service.ts'
 
 setupReactAct()
 
@@ -74,11 +79,118 @@ function makeMemoryPort(initial: WorkbenchLayoutDoc | null = null): {
   }
 }
 
+const workspacePath = 'X:\\Example\\Orchard'
+const workspaceKey = 'x:/example/orchard'
+const orchardPreset: ExternalWorkspacePreset = {
+  id: 'example:orchard',
+  name: 'Orchard tools',
+  panels: {
+    right: { open: true, size: 380, slotTypes: ['example:catalog'] },
+    bottom: { open: false, size: 220, slotTypes: [] },
+  },
+}
+
 describe('Workspace-scoped layout persistence & session isolation', () => {
   afterEach(() => {
     localStorage.clear()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('applies the first registered workspace match, seeds tool slots and saves the layout', async () => {
+    vi.useFakeTimers()
+    const mem = makeMemoryPort()
+    const store = createSidebarStore(mem.port)
+    const service = createBetterSidebarService(store)
+    const match = vi.fn(({ workspaceKey: key, workspacePath: path }) => key === workspaceKey && path === workspacePath)
+    const laterMatch = vi.fn(() => true)
+    service.registerWorkspacePreset({ ...orchardPreset, id: 'example:other', match: () => false })
+    service.registerWorkspacePreset({
+      ...orchardPreset,
+      match,
+      floats: [{ x: 40, y: 60, width: 360, height: 250, slotTypes: ['example:preview'] }],
+    })
+    service.registerWorkspacePreset({ ...orchardPreset, id: 'example:later', match: laterMatch })
+
+    store.setSession('first', workspacePath, workspacePath)
+    await store.hydrateLayout()
+    const state = store.getSnapshot().state!
+    expect(match).toHaveBeenCalledWith({ workspaceKey, workspacePath })
+    expect(laterMatch).not.toHaveBeenCalled()
+    expect(state.panels.right).toMatchObject({ open: true, size: 380 })
+    expect(allLeaves(state.panels.right.tree)[0]!.tabs.map(tab => tab.type)).toEqual(['example:catalog'])
+    expect(allLeaves(state.floats[0]!.tree)[0]!.tabs.map(tab => tab.type)).toEqual(['example:preview'])
+    expect(store.getActivePresetId()).toBe(orchardPreset.id)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mem.saved.at(-1)?.workspaces[workspaceKey]?.presetId).toBe(orchardPreset.id)
+    expect(mem.saved.at(-1)?.presets).toEqual({})
+
+    store.setWorkspace('another-workspace')
+    expect(laterMatch).toHaveBeenCalledWith({ workspaceKey: 'another-workspace', workspacePath: undefined })
+    expect(store.getActivePresetId()).toBe('example:later')
+  })
+
+  it('waits for the authoritative layout and keeps it when one already exists', async () => {
+    vi.useFakeTimers()
+    const saved = makeEmptyLayoutDoc()
+    const state = setPanelSize(togglePanel(makeDefaultState(), 'bottom'), 'bottom', 250)
+    saved.workspaces[workspaceKey] = extractWorkspaceLayout(state, 'focus')
+    let finishLoad!: (doc: WorkbenchLayoutDoc) => void
+    const pendingLayout = new Promise<WorkbenchLayoutDoc>(resolve => { finishLoad = resolve })
+    const save = vi.fn(async () => {})
+    const store = createSidebarStore({ load: () => pendingLayout, save })
+    const service = createBetterSidebarService(store)
+    const match = vi.fn(() => true)
+    store.setSession('returning', workspacePath, workspacePath)
+    service.registerWorkspacePreset({ ...orchardPreset, match })
+    expect(store.getSnapshot().state!.panels.right.open).toBe(false)
+
+    finishLoad(saved)
+    await store.hydrateLayout()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.getSnapshot().state!.panels.bottom).toMatchObject({ open: true, size: 250 })
+    expect(store.getActivePresetId()).toBe('focus')
+    expect(match).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('applies a late registration once and retains the layout after disposing the preset', async () => {
+    vi.useFakeTimers()
+    const store = createSidebarStore(makeMemoryPort().port)
+    const service = createBetterSidebarService(store)
+    store.setWorkspace(workspacePath, workspacePath)
+    store.setSession('first')
+    await store.hydrateLayout()
+    expect(store.getSnapshot().state!.panels.right.open).toBe(false)
+
+    const match = vi.fn(() => true)
+    const dispose = service.registerWorkspacePreset({ ...orchardPreset, match })
+    expect(() => service.registerWorkspacePreset(orchardPreset)).toThrow('already registered')
+    expect(store.getActivePresetId()).toBe(orchardPreset.id)
+    dispose()
+    service.registerWorkspacePreset({ ...orchardPreset, match })
+    dispose()
+    expect(store.getRegisteredWorkspacePresets().map(preset => preset.id)).toEqual([orchardPreset.id])
+    expect(match).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().state!.panels.right.open).toBe(true)
+  })
+
+  it.each([
+    ['resize', (store: ReturnType<typeof createSidebarStore>) => store.reduce(s => setPanelSize(s, 'right', 320))],
+    ['preset selection', (store: ReturnType<typeof createSidebarStore>) => store.applyPreset('focus')],
+  ] as const)('keeps the user\'s %s if it happened before hydration and registration', async (_action, customize) => {
+    vi.useFakeTimers()
+    const store = createSidebarStore(makeMemoryPort(makeEmptyLayoutDoc()).port)
+    const service = createBetterSidebarService(store)
+    store.setSession('first', workspacePath, workspacePath)
+    customize(store)
+    const customizedLayout = store.getLayoutDoc().workspaces[workspaceKey]
+    const match = vi.fn(() => true)
+    service.registerWorkspacePreset({ ...orchardPreset, match })
+    await store.hydrateLayout()
+    expect(store.getLayoutDoc().workspaces[workspaceKey]).toEqual(customizedLayout)
+    expect(store.getSnapshot().state!.panels.right.open).toBe(false)
+    expect(match).not.toHaveBeenCalled()
   })
 
   it('shares panel/float layout across sessions in the same workspace without leaking sidechat/diff tabs', async () => {
@@ -329,5 +441,35 @@ describe('Lossless preset reconcile (0 unmounts) & LayoutPresetMenu UI', () => {
     })
     act(() => { saveBtn.click() })
     expect(Object.values(store.getLayoutDoc().presets).some(p => p.name === 'My UE Layout')).toBe(true)
+  })
+
+  it('updates the open menu on registration and disposal, and applies a menu-only preset on click', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const store = createSidebarStore(makeMemoryPort().port)
+    const service = createBetterSidebarService(store)
+    store.setSession('first', workspacePath, workspacePath)
+    await store.hydrateLayout()
+    const root = createRoot(container)
+    roots.push(() => { act(() => { root.unmount() }) })
+    act(() => { root.render(createElement(LayoutPresetMenu, { store })) })
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-dsh-layout-menu-trigger]')!
+    const findItem = () => [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')]
+      .find(el => el.textContent === orchardPreset.name)
+    act(() => { trigger.click() })
+    expect(findItem()).toBeUndefined()
+    let dispose!: () => void
+    act(() => { dispose = service.registerWorkspacePreset(orchardPreset) })
+    expect(store.getSnapshot().state!.panels.right.open).toBe(false)
+    act(() => { findItem()!.click() })
+    expect(store.getSnapshot().state!.panels.right.open).toBe(true)
+    expect(store.getActivePresetId()).toBe(orchardPreset.id)
+
+    act(() => { trigger.click() })
+    expect(findItem()).toBeDefined()
+    act(() => { dispose() })
+    expect(findItem()).toBeUndefined()
+    expect(store.getSnapshot().state!.panels.right.open).toBe(true)
   })
 })

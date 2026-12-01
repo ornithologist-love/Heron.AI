@@ -40,16 +40,25 @@ export function LayoutPresetMenu(props: { store: SidebarStore }) {
   const { store } = props
   const [open, setOpen] = useState(false)
   const [savingName, setSavingName] = useState<string | null>(null)
+  const subscribe = useCallback((callback: () => void) => store.subscribe(callback), [store])
 
   const layoutDoc = useSyncExternalStore(
-    useCallback((callback: () => void) => store.subscribe(callback), [store]),
+    subscribe,
     useCallback(() => store.getLayoutDoc(), [store]),
   )
-  const activePresetId = store.getActivePresetId()
-  const presets = listPresets(layoutDoc)
+  const externalPresets = useSyncExternalStore(
+    subscribe,
+    useCallback(() => store.getRegisteredWorkspacePresets(), [store]),
+  )
+  const activePresetId = useSyncExternalStore(
+    subscribe,
+    useCallback(() => store.getActivePresetId(), [store]),
+  )
+  const presets = listPresets(layoutDoc, externalPresets)
   const activePreset = presets.find(p => p.id === activePresetId)
-  const canDeleteActive = activePreset !== undefined && activePreset.builtin !== true
-  const canSetDefault = activePresetId !== undefined && layoutDoc.defaultPresetId !== activePresetId
+  const isExternal = activePreset !== undefined && externalPresets.includes(activePreset)
+  const canDeleteActive = activePreset !== undefined && !isExternal && activePreset.builtin !== true
+  const canSetDefault = activePreset !== undefined && !isExternal && layoutDoc.defaultPresetId !== activePresetId
 
   const items: MenuEntry[] = [
     { type: 'label', id: 'heading-presets', text: t('layoutPresets') },

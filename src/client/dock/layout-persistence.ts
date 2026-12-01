@@ -13,11 +13,12 @@
  *    (`sidechat`, `diff`) so switching sessions within a workspace preserves
  *    the user's workbench without leaking another session's side chats.
  * 3. **Presets + Lossless Reconcile**: Built-in presets (`default`, `coding`,
- *    `focus`) and user-saved custom presets only describe workbench structure
+ *    `focus`), user-saved presets, and plugin presets describe workbench structure
  *    and tool slots; applying a preset migrates all live tabs into matching
  *    slots (or a fallback pane) without closing or unmounting them.
  */
 import type { CopyKey } from '../locales.ts'
+import type { ExternalWorkspacePreset } from '../../context-types.ts'
 import type { SidebarState, SidebarTab, TabType } from '../state.ts'
 import {
   allPanes,
@@ -92,6 +93,8 @@ export interface WorkbenchPreset {
     windowMode?: 'dom' | 'native'
   }>
 }
+
+export type RegisteredWorkspacePreset = WorkbenchPreset & ExternalWorkspacePreset
 
 /** Root persisted document stored by the Desktop host (or browser localStorage fallback). */
 export interface WorkbenchLayoutDoc {
@@ -249,15 +252,36 @@ export function makeEmptyLayoutDoc(): WorkbenchLayoutDoc {
   }
 }
 
-/** Resolve a preset by id across built-ins and user-defined presets. */
-export function findPreset(doc: WorkbenchLayoutDoc, presetId: string): WorkbenchPreset | undefined {
-  return BUILTIN_PRESETS.find(p => p.id === presetId) ?? doc.presets[presetId]
+/** Resolve a preset by id across built-in, user-defined, and registered presets. */
+export function findPreset(
+  doc: WorkbenchLayoutDoc,
+  presetId: string,
+  external: readonly WorkbenchPreset[] = [],
+): WorkbenchPreset | undefined {
+  return BUILTIN_PRESETS.find(p => p.id === presetId)
+    ?? (Object.hasOwn(doc.presets, presetId) ? doc.presets[presetId] : undefined)
+    ?? external.find(p => p.id === presetId)
 }
 
-/** List all available presets (built-ins first, then user presets sorted by name). */
-export function listPresets(doc: WorkbenchLayoutDoc): WorkbenchPreset[] {
+/** List built-ins, user presets sorted by name, then plugin presets in registration order. */
+export function listPresets(doc: WorkbenchLayoutDoc, external: readonly WorkbenchPreset[] = []): WorkbenchPreset[] {
   const custom = Object.values(doc.presets).sort((a, b) => a.name.localeCompare(b.name))
-  return [...BUILTIN_PRESETS, ...custom]
+  return [...BUILTIN_PRESETS, ...custom, ...external]
+}
+
+/** The first registered preset whose predicate claims the workspace. */
+export function matchWorkspacePreset(
+  presets: readonly RegisteredWorkspacePreset[],
+  workspace: Parameters<NonNullable<ExternalWorkspacePreset['match']>>[0],
+): RegisteredWorkspacePreset | undefined {
+  return presets.find(preset => {
+    try {
+      return preset.match?.(workspace) === true
+    } catch (error) {
+      console.error(`[dsh-better-sidebar] workspace preset "${preset.id}" matcher error:`, error)
+      return false
+    }
+  })
 }
 
 /** Capture the current live workbench geometry & tool-slot types into a reusable custom Preset. */

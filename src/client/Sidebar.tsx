@@ -16,7 +16,7 @@ import { IconPanelLeftOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui
 import type { Context } from '../context-types.ts'
 import { referenceInChat as referenceInChatShared } from './reference-in-chat.ts'
 import {
-  PANEL_SIDES, PANEL_SIDE_META,
+  DEFAULT_WORKSPACE_KEY, PANEL_SIDES, PANEL_SIDE_META,
   allLeaves, closeFloat, dockFloat, floatTab, focusFloat, isUnread,
   moveTab, moveTabToEdge, openDiffTab, resizeSplitIn,
   setFloatBounds, setPanelSize, stateLeafWithTab, toggleExpanded, togglePanel,
@@ -145,7 +145,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot(), [store]),
   )
-  const sessionWorkspaceKey = useMemo(() => {
+  const sessionWorkspacePath = useMemo(() => {
     if (current === undefined) return undefined
     try {
       const wsSnapshot = ctx.get('workspaces')?.list.getSnapshot()
@@ -161,8 +161,8 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   }, [ctx, current, sessionList])
 
   useEffect(() => {
-    store.setSession(current, sessionWorkspaceKey)
-  }, [current, sessionWorkspaceKey, store])
+    store.setSession(current, sessionWorkspacePath ?? DEFAULT_WORKSPACE_KEY, sessionWorkspacePath)
+  }, [current, sessionWorkspacePath, store])
 
   const state = snapshot.state
   const sessionId = snapshot.sessionId
@@ -209,10 +209,10 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   const anySurfaceOpen = anyPanelOpen || (state?.floats.length ?? 0) > 0
 
   const cwd = useSessionRoot(ctx, sessionId, { visible: anySurfaceOpen })
-  const effectiveWorkspaceKey = sessionWorkspaceKey ?? cwd
+  const workspacePath = sessionWorkspacePath ?? cwd
   useEffect(() => {
-    if (sessionId !== undefined) store.setWorkspace(effectiveWorkspaceKey)
-  }, [sessionId, effectiveWorkspaceKey, store])
+    if (sessionId !== undefined && sessionId === current) store.setWorkspace(workspacePath, workspacePath)
+  }, [current, sessionId, workspacePath, store])
   const shellScope = useSessionScope(sessionId, cwd)
 
   const newTabOptions = useMemo(
