@@ -44,30 +44,29 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Group container: the DSH card recipe (PluginCard) — l2 hairline, r16,
-   layer-3 fill; holds its own heading + stacked rows / card grid. */
+/* Group container: flat native DSH settings section with a subtle top divider
+   between groups (matching PluginInventorySettingsTab / GeneralSection). */
 .group {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 20px;
-  box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 16px;
-  background: var(--dsw-alias-bg-layer-3);
+  gap: 10px;
 }
 
-/* Group heading: 13/600 + the inventory count badge (the settings
-   catalogHeading recipe: count in tabular-nums, tertiary). */
+.group + .group {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-top: 16px;
+}
+
+/* Group heading: 14/500 matching native DSH group titles. */
 .groupHeading {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
-  padding: 0 2px 6px;
-  font-size: 13px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 14px;
   line-height: 20px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -276,8 +275,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* Compact switch indicator at the card's far right (always visible so on/off
-   state reads directly like native DSH Switch rows). */
+/* Switch indicator at the card's far right: exact match to native DSH Switch
+   (36x20 capsule, --dsw-alias-brand-primary + --dsw-alias-label-primary-foreground). */
 .cardSwitch {
   display: inline-flex;
   align-items: center;
@@ -285,35 +284,36 @@
 }
 
 .cardSwitchTrack {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  width: 30px;
-  height: 16px;
+  width: 36px;
+  height: 20px;
   padding: 2px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-3);
-  border: 1px solid var(--dsw-alias-border-l3);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+  transition: background 120ms ease;
 }
 
 .cardSwitchThumb {
   display: block;
-  width: 10px;
-  height: 10px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--dsw-alias-label-tertiary);
-  transition: transform 0.15s ease, background 0.15s ease;
+  corner-shape: round;
+  background: var(--dsw-alias-switch-thumb);
+  transition: transform 120ms ease, background 120ms ease;
 }
 
 .cardOn .cardSwitchTrack {
-  border-color: var(--dsw-alias-button-primary-fill);
-  background: var(--dsw-alias-button-primary-fill);
+  background: var(--dsw-alias-brand-primary);
 }
 
 .cardOn .cardSwitchThumb {
-  transform: translateX(14px);
-  background: var(--dsw-alias-bg-layer-3);
+  transform: translateX(16px);
+  background: var(--dsw-alias-label-primary-foreground);
 }
 
 /* Metadata identity chip matching PluginInventorySettingsTab (.cardIdentity). */
@@ -416,7 +416,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 12px 2px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .row:last-child {

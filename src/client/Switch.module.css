@@ -1,5 +1,5 @@
-/* Custom switch: a real checkbox (native semantics + focus, visually hidden)
-   driving a styled 36x20 track with a sliding thumb. */
+/* Styled to match @deepseek-ai/dsh-client-ui-primitives Switch.module.css
+   while keeping the <input type="checkbox"> DOM contract. */
 .switch {
   position: relative;
   display: inline-flex;
@@ -16,43 +16,41 @@
 }
 
 .switchTrack {
+  box-sizing: border-box;
+  position: relative;
   display: inline-flex;
   align-items: center;
   width: 36px;
   height: 20px;
   padding: 2px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-2);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+  transition: background 120ms ease;
 }
 
 .switchThumb {
   display: block;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--dsw-alias-label-tertiary);
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-
-.switch:hover .switchTrack {
-  border-color: var(--dsw-alias-label-dimmed);
+  corner-shape: round;
+  background: var(--dsw-alias-switch-thumb);
+  transition: transform 120ms ease, background 120ms ease;
 }
 
 .switchInput:checked + .switchTrack {
-  border-color: var(--dsw-alias-button-primary-fill);
-  background: var(--dsw-alias-button-primary-fill);
+  background: var(--dsw-alias-brand-primary);
 }
 
 .switchInput:checked + .switchTrack .switchThumb {
   transform: translateX(16px);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-label-primary-foreground);
 }
 
 .switchInput:focus-visible + .switchTrack {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
 
