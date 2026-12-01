@@ -150,7 +150,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     try {
       const wsSnapshot = ctx.get('workspaces')?.list.getSnapshot()
       if (wsSnapshot !== undefined) {
-        const owner = wsSnapshot.items.find(ws => ws.sessionIds.includes(current))
+        const owner = wsSnapshot.items.find(ws => ws.sessionIds.some(id => id === current))
         if (owner?.path !== undefined && owner.path !== '') return owner.path
       }
     } catch {

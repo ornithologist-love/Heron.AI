@@ -2,31 +2,21 @@
  * Unit tests for the pure Side Chat core (src/sidechat-core.ts): the seed
  * construction (full-log inheritance with honest synthetic closing of an
  * in-progress parent turn), the structured in-progress snapshot (with the
- * dangling-tool-call fallback), thread-row derivation, save eligibility, and
+ * dangling-tool-call fallback), thread-row derivation, and
  * the preset resolution.
  */
 import { describe, expect, it } from 'vitest'
 import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { SidebarHistoryEntry, SidebarSessionEvent, SidebarSessionSummary } from '../src/context-types.ts'
+import type { SidebarSessionEvent, SidebarSessionSummary } from '../src/context-types.ts'
 import type { AssistantLiveChunk } from '../src/assistant-live.ts'
 import {
-  boundaryDelivered,
   buildOpenTurnSnapshot,
   buildSidechatInheritance,
-  effectiveModelSelection,
   hasDanglingToolCall,
-  inheritedPendingIds,
-  isContextInjectionMessage,
   parentModelSelection,
-  pendingIdsInLog,
-  pendingInputs,
   resolvePresetId,
   sideLabel,
   sideThreadRows,
-  threadHasCompletedTurn,
-  threadTrailingPending,
-  SIDE_BOUNDARY_PROMPT,
-  SIDE_INJECTION_SOURCE_KIND,
   SIDE_LABEL_PREFIX,
   type SeedEvent,
 } from '../src/sidechat-core.ts'
@@ -373,89 +363,12 @@ describe('sideThreadRows', () => {
   })
 })
 
-describe('save eligibility', () => {
-  const entry = (event: SidebarSessionEvent): SidebarHistoryEntry => ({ event })
-
-  it('requires a completed turn after the seed boundary', () => {
-    const seed = [ev('session/end-seed', 0)]
-    expect(threadHasCompletedTurn([entry(seed[0]!)])).toBe(false)
-    expect(threadHasCompletedTurn([entry(seed[0]!), entry(ev('user/message', 1, { content: [], source: { kind: 'user' } }))])).toBe(false)
-    const withTurn = [...completedTurn(2, 1, { text: 'a' })]
-    const entries = [entry(seed[0]!), ...withTurn.map(entry)]
-    expect(threadHasCompletedTurn(entries)).toBe(true)
-  })
-
-  it('detects a trailing unanswered follow-up', () => {
-    const entries = [
-      ...completedTurn(2, 1, { text: 'a' }).map(entry),
-      entry(ev('user/message', 9, { content: [], source: { kind: 'user' } })),
-    ]
-    expect(threadTrailingPending(entries)).toBe(true)
-    expect(threadTrailingPending(completedTurn(2, 1, { text: 'a' }).map(entry))).toBe(false)
-  })
-})
-
 describe('resolvePresetId', () => {
   it('prefers the newest selection event over the header', () => {
     const events = [ev('agent-preset/selected', 0, { agentPreset: 'later' })]
     expect(resolvePresetId({ agentPreset: 'early' }, events)).toBe('later')
     expect(resolvePresetId({ agentPreset: 'early' }, [])).toBe('early')
     expect(resolvePresetId({}, [])).toBeUndefined()
-  })
-})
-
-describe('SIDE_BOUNDARY_PROMPT contract', () => {
-  it('opens with the boundary prefix the transcript drops', () => {
-    expect(SIDE_BOUNDARY_PROMPT.startsWith('Side conversation boundary')).toBe(true)
-  })
-})
-
-describe('boundaryDelivered', () => {
-  it('detects the boundary message and ignores everything else', () => {
-    expect(boundaryDelivered([])).toBe(false)
-    expect(boundaryDelivered([ev('user/message', 0, {
-      content: [{ type: 'text', text: 'ordinary question' }],
-    })])).toBe(false)
-    // The inherited seed never contains a boundary: parent messages are
-    // ordinary user rows.
-    expect(boundaryDelivered([
-      ev('user/message', 0, { content: [{ type: 'text', text: 'parent q' }] }),
-      ev('user/message', 1, {
-        content: [{ type: 'text', text: `${SIDE_BOUNDARY_PROMPT}\n\nfirst` }],
-      }),
-    ])).toBe(true)
-    // Bare-string content is tolerated too.
-    expect(boundaryDelivered([ev('user/message', 0, {
-      content: `${SIDE_BOUNDARY_PROMPT}\n\nfirst`,
-    })])).toBe(true)
-  })
-})
-
-describe('isContextInjectionMessage', () => {
-  it('recognizes plugin-stamped sources structurally', () => {
-    expect(isContextInjectionMessage({
-      content: [{ type: 'text', text: 'runtime context' }],
-      source: { kind: SIDE_INJECTION_SOURCE_KIND },
-    })).toBe(true)
-    expect(isContextInjectionMessage({
-      content: [{ type: 'text', text: 'q' }],
-      source: { kind: 'user' },
-    })).toBe(false)
-  })
-
-  it('falls back to the boundary prefix for pre-split logs and sourceless rows', () => {
-    expect(isContextInjectionMessage({
-      content: [{ type: 'text', text: `${SIDE_BOUNDARY_PROMPT}\n\nlegacy question` }],
-      source: { kind: 'user' },
-    })).toBe(true)
-    expect(isContextInjectionMessage({
-      content: `${SIDE_BOUNDARY_PROMPT}\n\nlegacy`,
-    })).toBe(true)
-    expect(isContextInjectionMessage({
-      content: [{ type: 'text', text: 'ordinary question' }],
-      source: { kind: 'user' },
-    })).toBe(false)
-    expect(isContextInjectionMessage({ content: [{ type: 'text', text: 'no source row' }] })).toBe(false)
   })
 })
 
@@ -524,83 +437,5 @@ describe('parentModelSelection', () => {
       ev('request/header', 3, {}),
       ev('model/selection', 4, { provider: 'p3', model: 'm3' }),
     ])).toEqual({ provider: 'p3', model: 'm3' })
-  })
-})
-
-describe('pending inbox folding', () => {
-  const message = (id: string, text: string): Record<string, unknown> => ({
-    id,
-    content: [{ type: 'text', text }],
-  })
-  const splice = (seq: number, target: string, start: number, removed: number, inserted: unknown[]) =>
-    ev('agent/inbox/spliced', seq, {
-      target,
-      start,
-      ...(removed === 0 ? {} : { removedCount: removed }),
-      inserted,
-    })
-
-  it('projects an inbox in claim order (next-step before next-turn)', () => {
-    expect(pendingInputs(
-      [message('s1', 'steering')],
-      [message('t1', 'turn one'), message('t2', 'turn two')],
-    )).toEqual([
-      { id: 's1', target: 'next-step', text: 'steering' },
-      { id: 't1', target: 'next-turn', text: 'turn one' },
-      { id: 't2', target: 'next-turn', text: 'turn two' },
-    ])
-  })
-
-  it('skips messages without an identity (they could not be dequeued)', () => {
-    expect(pendingInputs([], [{ content: [{ type: 'text', text: 'no id' }] }])).toEqual([])
-  })
-
-  it('flattens multi-block content and tolerates a missing content array', () => {
-    expect(pendingInputs([], [
-      { id: 'm1', content: [{ type: 'text', text: 'a' }, { type: 'image' }, { type: 'text', text: 'b' }] },
-      { id: 'm2' },
-    ])).toEqual([
-      { id: 'm1', target: 'next-turn', text: 'a\nb' },
-      { id: 'm2', target: 'next-turn', text: '' },
-    ])
-  })
-
-  it('folds splices to the messages still pending', () => {
-    const log = [
-      splice(0, 'next-turn', 0, 0, [message('a', 'first')]),
-      splice(1, 'next-turn', 0, 1, []),
-      splice(2, 'next-turn', 0, 0, [message('b', 'second')]),
-      splice(3, 'next-step', 0, 0, [message('c', 'steering')]),
-    ]
-    expect(pendingIdsInLog(log)).toEqual(['c', 'b'])
-  })
-
-  it('honours the fold limit for the inherited prefix', () => {
-    const log = [
-      splice(0, 'next-turn', 0, 0, [message('ghost', 'already claimed by the parent')]),
-      ev('session/end-seed', 1, { inherited: true }),
-      splice(2, 'next-turn', 0, 1, []),
-      splice(3, 'next-turn', 0, 0, [message('mine', 'queued in the thread')]),
-    ]
-    // Whole log: the ghost was claimed inside the child's own history.
-    expect(pendingIdsInLog(log)).toEqual(['mine'])
-    // Inherited prefix only: the ghost is exactly what the resume sweep drops.
-    expect(inheritedPendingIds(log, 2)).toEqual(['ghost'])
-  })
-
-  it('ignores malformed splices instead of throwing', () => {
-    const log = [
-      ev('agent/inbox/spliced', 0, { target: 'nope', start: 0, inserted: [message('x', 'x')] }),
-      ev('agent/inbox/spliced', 1, { target: 'next-turn', start: 'garbage', inserted: 'not-an-array' }),
-      ev('agent/inbox/spliced', 2, { target: 'next-turn', start: 99, inserted: [message('y', 'y')] }),
-    ]
-    expect(pendingIdsInLog(log)).toEqual(['y'])
-  })
-
-  it('reads the effective headline selection through the shared helper', () => {
-    expect(effectiveModelSelection([
-      ev('request/header', 0, { header: { config: { provider: 'p1', model: 'm1' } } }),
-      ev('model/selection', 1, { provider: 'p2', model: 'm2' }),
-    ])).toEqual({ provider: 'p2', model: 'm2' })
   })
 })

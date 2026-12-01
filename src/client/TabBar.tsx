@@ -22,6 +22,7 @@ import css from './sidebar.module.css'
 export interface NewTabOption {
   id: string
   label: string
+  description?: string
   disabled?: boolean
   /** Leading icon (Menu row). */
   icon?: ReactNode

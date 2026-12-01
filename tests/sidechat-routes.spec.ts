@@ -1,12 +1,4 @@
-/**
- * Host route tests for the Side Chat API ('sidechat.start' / 'sidechat.prompt'
- * / 'sidechat.cancel' / 'sidechat.dispose' / 'sidechat.info' /
- * 'sidechat.events'): the custom-seed thread creation (with the
- * in-progress-turn synthetic close and the dangling-tool-call snapshot
- * fallback), the boundary+question first prompt, follow-ups on live and cold
- * (resumed) agents, cancel, dispose, and the transcript reads (seed cut,
- * afterSeq deltas, tail cap, live/persisted sources).
- */
+// Anchor: docs/host-contracts.md
 import { describe, expect, it, vi } from 'vitest'
 import { resolve } from 'node:path'
 import { Service } from '@deepseek-ai/cordis'
@@ -72,10 +64,6 @@ function happyServices(parent: AgentLike | undefined, child: AgentLike) {
     agent: child,
     dispose: vi.fn(async () => {}),
   }))
-  const resume = vi.fn(async (_options: unknown): Promise<Handle> => ({
-    agent: child,
-    dispose: vi.fn(async () => {}),
-  }))
   const get = vi.fn((id: unknown) => (id === child.id ? child : parent))
   const rename = vi.fn((_session: unknown, _title: string) => ({ title: 'x', eventSeq: 1 }))
   const resolve = vi.fn(async (_id?: string) => ({ id: 'preset-a' }))
@@ -93,12 +81,11 @@ function happyServices(parent: AgentLike | undefined, child: AgentLike) {
     close: async () => {},
   }))
   return {
-    agents: { get, create, resume },
+    agents: { get, create },
     agentPresets: { resolve, mount },
     sessionTitle: { rename },
     sessionPersistence: { open },
     create,
-    resume,
     get,
     rename,
     mount,
@@ -157,7 +144,7 @@ describe('sidechat.start', () => {
     expect(get).toHaveBeenCalledOnce()
   })
 
-  it('installs the model-switch listener in the create and cold-resume setups (#1134)', async () => {
+  it('installs the model-switch listener in the create setup (#1134)', async () => {
     // 0.2.2 kept the `[model changed: …]` notice in `installModelSelection`'s
     // `agent/pre-step` listener even though routing moved onto `AgentModel`.
     // The host installs it in every setup; a side thread that skips it leaves
@@ -172,19 +159,6 @@ describe('sidechat.start', () => {
     await createSetup({ on })
     expect(on.mock.calls.filter(([type]) => type === 'agent/pre-step')).toHaveLength(1)
 
-    // Cold resume builds its own setup from the persisted record; that branch
-    // must install the listener too.
-    const child = agent('child-resume')
-    const resumed = happyServices(undefined, child)
-    resumed.agents.get = vi.fn((_id: unknown) => undefined)
-    const resumeApi = buildSidechatApi(ctxWith(resumed))
-    await resumeApi['sidechat.model']({ childId: 'child-resume', provider: 'p3', model: 'm3' })
-    const resumeSetup = (resumed.resume.mock.calls[0] as unknown as [
-      { setup: (ctx: unknown) => Promise<void> },
-    ])[0].setup
-    const onResume = vi.fn((_event: string) => () => {})
-    await resumeSetup({ on: onResume })
-    expect(onResume.mock.calls.filter(([type]) => type === 'agent/pre-step')).toHaveLength(1)
   })
 
   it('stamps current cwd after a truncated seed so the real working-directory projection cannot restore an older cwd', async () => {
@@ -388,7 +362,7 @@ describe('sidechat.start', () => {
     expect(message.content[0]!.text).toBe('what now?')
   })
 
-  it('creates an EMPTY thread on a blank question (Codex-style immediate create)', async () => {
+  it('queues the parent snapshot for the first native message without starting a turn', async () => {
     const parent = agent('parent', {
       events: [
         ev('user/message', 0, { content: [{ type: 'text', text: 'q' }], source: { kind: 'user' } }),
@@ -401,7 +375,7 @@ describe('sidechat.start', () => {
     const services = happyServices(parent, child)
     const api = buildSidechatApi(ctxWith(services))
 
-    const { childId } = await api['sidechat.start']({ sessionId: 'parent', question: '   ' })
+    await api['sidechat.start']({ sessionId: 'parent' })
 
     // The empty thread carries the same fork-marker pair (isSeeded +
     // inheritedEventCount = seed length) as the prompted create.
@@ -413,28 +387,14 @@ describe('sidechat.start', () => {
     expect(options.meta.isSeeded).toBe(true)
     expect(options.inheritedEventCount).toBe(options.seed.length)
 
-    // No prompt yet: the composer owns the first message; the placeholder
-    // label is pinned and the in-progress snapshot is parked for it.
-    expect(child.inject).not.toHaveBeenCalled()
     expect(child.followup).not.toHaveBeenCalled()
-    // The empty thread clears its inherited inbox too: the phantom would sit
-    // unclaimed until the composer's first prompt claims it.
     expect(child.inbox.clear).toHaveBeenCalledTimes(1)
     expect(services.rename).toHaveBeenCalledWith(child.session, SIDE_NEW_THREAD_TITLE)
-
-    // The first prompt injects the boundary + the parked snapshot (split
-    // from the question) and earns the thread its real label.
-    services.agents.get = vi.fn((id: unknown) => (id === childId ? child : parent))
-    await api['sidechat.prompt']({ childId, text: 'explain the event flow' })
     expect(child.inject).toHaveBeenCalledTimes(1)
     const injection = child.inject.mock.calls[0]![0] as { content: Array<{ text: string }>; source: { kind: string } }
     expect(injection.source.kind).toBe(SIDE_INJECTION_SOURCE_KIND)
     expect(injection.content[0]!.text.startsWith(SIDE_BOUNDARY_PROMPT)).toBe(true)
     expect(injection.content[0]!.text).toContain('`bash` (executing)')
-    expect(child.followup).toHaveBeenCalledTimes(1)
-    const message = child.followup.mock.calls[0]![0] as { content: Array<{ text: string }> }
-    expect(message.content[0]!.text).toBe('explain the event flow')
-    expect(services.rename).toHaveBeenCalledWith(child.session, sideLabel('explain the event flow'))
   })
 
   it('inherits the parent CURRENT model selection, not the stale options snapshot', async () => {
@@ -582,57 +542,7 @@ describe('sidechat.start', () => {
   })
 })
 
-describe('sidechat.prompt', () => {
-  it('delivers follow-ups to a live agent (boundary already delivered)', async () => {
-    const child = agent('child', {
-      events: [
-        ev('user/message', 0, {
-          content: [{ type: 'text', text: `${SIDE_BOUNDARY_PROMPT}\n\nfirst question` }],
-          source: { kind: 'user' },
-        }),
-      ],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.prompt']({ childId: 'child', text: 'tell me more' })
-    expect(result).toEqual({ accepted: true, messageId: expect.any(String) })
-    expect(child.inject).not.toHaveBeenCalled()
-    expect(child.followup).toHaveBeenCalledTimes(1)
-    const message = child.followup.mock.calls[0]![0] as { content: Array<{ text: string }> }
-    expect(message.content[0]!.text).toBe('tell me more')
-  })
-
-  it('cold-resumes the thread when the agent is gone', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.prompt']({ childId: 'child', text: 'after restart' })
-    expect(services.resume).toHaveBeenCalledTimes(1)
-    const resumeOptions = services.resume.mock.calls[0]![0] as { resumeSessionId: string; setup: unknown }
-    expect(resumeOptions.resumeSessionId).toBe('child')
-    expect(typeof resumeOptions.setup).toBe('function')
-    expect(services.open).toHaveBeenCalledWith('child', 'read')
-    expect(child.followup).toHaveBeenCalledTimes(1)
-  })
-
-  it('rejects blank text', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.prompt']({ childId: 'child', text: '' })).rejects.toThrow(SidebarError)
-  })
-})
-
-describe('sidechat.cancel and sidechat.dispose', () => {
-  it('cancels the running turn with the user authority', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.cancel']({ childId: 'child' })
-    expect(child.cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: true })
-  })
-
+describe('sidechat.dispose', () => {
   it('disposes the created thread agent', async () => {
     const parent = agent('parent', { events: [] })
     const dispose = vi.fn(async () => {})
@@ -649,527 +559,5 @@ describe('sidechat.cancel and sidechat.dispose', () => {
     // A second dispose is a harmless no-op.
     await api['sidechat.dispose']({ childId })
     expect(dispose).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('sidechat.info', () => {
-  it('reports the live agent state and identity', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const info = await api['sidechat.info']({ childId: 'child' })
-    expect(info).toEqual({
-      images: { available: false },
-      live: true,
-      status: 'idle',
-      provider: 'test',
-      model: 'model-x',
-      preset: 'preset-a',
-    })
-  })
-
-  it('reports the persisted preset of a cold thread', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    const info = await api['sidechat.info']({ childId: 'child' })
-    expect(info).toEqual({ live: false, preset: 'preset-a', images: { available: false } })
-    expect(services.open).toHaveBeenCalledWith('child', 'read')
-  })
-
-  it('degrades to a bare cold info when the session is gone', async () => {
-    const services = happyServices(undefined, agent('child'))
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    services.open = vi.fn(async () => { throw new Error('unknown session') })
-    services.sessionPersistence = { open: services.open }
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.info']({ childId: 'ghost' })).resolves.toEqual({ live: false, images: { available: false } })
-  })
-})
-
-/** A realistic thread log: the inherited seed, the end-seed marker, the
- *  descriptor the seed appends, and the thread's own conversation. */
-function threadLog(): Array<ReturnType<typeof ev>> {
-  return [
-    ev('user/message', 0, { content: [{ type: 'text', text: 'inherited parent question' }], source: { kind: 'user' } }),
-    ev('turn/end', 1, { turn: 0, reason: { kind: 'completed' } }),
-    ev('session/end-seed', 2, { inherited: true }),
-    ev('subagent/descriptor', 3, { mode: 'continuable' }),
-    ev('user/message', 4, { content: [{ type: 'text', text: 'Side conversation boundary.' }], source: { kind: SIDE_INJECTION_SOURCE_KIND } }),
-    ev('user/message', 5, { content: [{ type: 'text', text: 'the side question' }], source: { kind: 'user' } }),
-    ev('assistant/attempt', 6, { turn: 1, step: 1, stream: [] }),
-    ev('assistant/attempt', 7, { turn: 1, step: 1, stream: [] }),
-  ]
-}
-
-describe('sidechat.events', () => {
-  it('returns the thread-own slice from the LIVE agent log (seed cut host-side)', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7])
-    expect(result.events[0]).toMatchObject({ type: 'subagent/descriptor', seq: 3 })
-    expect(services.open).not.toHaveBeenCalled()
-  })
-
-  it('keeps pre-resume child history when a live restored log ends in an untagged lifecycle marker', async () => {
-    const child = agent('child', { events: [...threadLog(), ev('session/end-seed', 8, {})] })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7, 8])
-    const delta = await api['sidechat.events']({ childId: 'child', afterSeq: 6 })
-    expect(delta.events.map(event => event.seq)).toEqual([7, 8])
-    expect(services.open).not.toHaveBeenCalled()
-  })
-
-  it('narrows to the afterSeq delta on polls (and never resurrects the seed)', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const delta = await api['sidechat.events']({ childId: 'child', afterSeq: 6 })
-    expect(delta.events.map(event => event.seq)).toEqual([7])
-    // An afterSeq below the boundary must still not return the inherited seed.
-    const fromZero = await api['sidechat.events']({ childId: 'child', afterSeq: 0 })
-    expect(fromZero.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7])
-  })
-
-  it('reads a COLD thread from persistence when no agent is live', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    services.open.mockImplementation(async () => ({
-      header: { agentPreset: 'preset-a' },
-      inheritedEventCount: 0,
-      read: async () => ({ events: threadLog() }),
-      close: async () => {},
-    }))
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7])
-    expect(services.open).toHaveBeenCalledWith('child', 'read')
-  })
-
-  /**
-   * A cold thread is re-read on EVERY poll, and each read decodes the whole
-   * persisted log and scans it back to `session/end-seed`. The memo keys on the
-   * stored artifact's identity (the host's change token + physical size), so a
-   * repeat poll costs one `stat` while a changed artifact re-reads — and the
-   * handle is still opened and closed.
-   */
-  it('reads a cold thread once per stored-artifact identity', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const read = vi.fn(async () => ({ events: threadLog() }))
-    const close = vi.fn(async () => {})
-    services.open.mockImplementation(async () => ({
-      header: { agentPreset: 'preset-a' },
-      inheritedEventCount: 0,
-      read,
-      close,
-    }))
-    let revision = 'mtime-1:size-4096'
-    const stat = vi.fn(async () => ({ revision, sizeBytes: 4_096 }))
-    // `stat` is read structurally at runtime (the plugin's mirror of the host
-    // service models the handle API only), so the fake attaches it here.
-    const persistence = services.sessionPersistence as { stat?: unknown }
-    persistence.stat = stat
-    const api = buildSidechatApi(ctxWith(services))
-
-    const first = await api['sidechat.events']({ childId: 'cold-memo' })
-    expect(first.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7])
-    const second = await api['sidechat.events']({ childId: 'cold-memo' })
-    expect(second.events.map(event => event.seq)).toEqual([3, 4, 5, 6, 7])
-    // Same identity: ONE handle, ONE read, and the handle was closed.
-    expect(stat).toHaveBeenCalledTimes(2)
-    expect(services.open).toHaveBeenCalledTimes(1)
-    expect(read).toHaveBeenCalledTimes(1)
-    expect(close).toHaveBeenCalledTimes(1)
-
-    // A new mtime is a new identity: the memo must not serve the stale log.
-    revision = 'mtime-2:size-8192'
-    await api['sidechat.events']({ childId: 'cold-memo' })
-    expect(services.open).toHaveBeenCalledTimes(2)
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(close).toHaveBeenCalledTimes(2)
-  })
-
-  /** The memo is bounded: a thread past the cap is re-read, not remembered. */
-  it('bounds the cold-log memo', async () => {
-    const services = happyServices(undefined, agent('child'))
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const read = vi.fn(async () => ({ events: threadLog() }))
-    services.open.mockImplementation(async () => ({
-      header: { agentPreset: 'preset-a' },
-      inheritedEventCount: 0,
-      read,
-      close: async () => {},
-    }))
-    const persistence = services.sessionPersistence as { stat?: unknown }
-    persistence.stat = vi.fn(async (id: string) => ({ revision: `rev-${id}`, sizeBytes: 1 }))
-    const api = buildSidechatApi(ctxWith(services))
-
-    const cap = 16
-    for (let index = 0; index <= cap; index += 1) {
-      await api['sidechat.events']({ childId: `cold-lru-${index}` })
-    }
-    expect(services.open).toHaveBeenCalledTimes(cap + 1)
-
-    // The newest thread still hits; the oldest was evicted and re-reads.
-    await api['sidechat.events']({ childId: `cold-lru-${cap}` })
-    expect(services.open).toHaveBeenCalledTimes(cap + 1)
-    await api['sidechat.events']({ childId: 'cold-lru-0' })
-    expect(services.open).toHaveBeenCalledTimes(cap + 2)
-  })
-
-  it('falls back to an uncached read when the host exposes no stat', async () => {
-    const child = agent('child')
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const read = vi.fn(async () => ({ events: threadLog() }))
-    services.open.mockImplementation(async () => ({
-      header: { agentPreset: 'preset-a' },
-      inheritedEventCount: 0,
-      read,
-      close: async () => {},
-    }))
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.events']({ childId: 'cold-no-stat' })
-    await api['sidechat.events']({ childId: 'cold-no-stat' })
-    expect(services.open).toHaveBeenCalledTimes(2)
-  })
-
-  it('returns a marker-less legacy log whole', async () => {
-    const child = agent('child', {
-      events: [
-        ev('user/message', 0, { content: [{ type: 'text', text: 'legacy' }], source: { kind: 'user' } }),
-        ev('assistant/message', 1, { turn: 1, step: 1, message: { content: [{ type: 'text', text: 'a' }] } }),
-      ],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.events.map(event => event.seq)).toEqual([0, 1])
-  })
-
-  it('caps a pathological response at its tail (8000 events)', async () => {
-    const events = Array.from({ length: 8_003 }, (_, index) => ev('assistant/attempt', index, { turn: 1, step: 1, stream: [] }))
-    const child = agent('child', { events })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.events).toHaveLength(8_000)
-    expect(result.events[0]).toMatchObject({ seq: 3 })
-    expect(result.events.at(-1)).toMatchObject({ seq: 8_002 })
-  })
-
-  it('rejects an invalid afterSeq and reports a missing thread as not-found', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.events']({ childId: 'child', afterSeq: -1 }))
-      .rejects.toMatchObject({ code: 'bad-request' })
-    await expect(api['sidechat.events']({ childId: 'child', afterSeq: 1.5 }))
-      .rejects.toMatchObject({ code: 'bad-request' })
-
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    services.open.mockImplementation(async () => { throw new Error('no such session') })
-    await expect(api['sidechat.events']({ childId: 'ghost' }))
-      .rejects.toMatchObject({ code: 'not-found', status: 404 })
-  })
-
-  it('fails loudly when a cold thread has no persistence service to read', async () => {
-    const services = happyServices(undefined, agent('child'))
-    const api = buildSidechatApi(ctxWith({
-      agents: { ...services.agents, get: vi.fn((_id: unknown) => undefined) },
-    }))
-    await expect(api['sidechat.events']({ childId: 'child' }))
-      .rejects.toMatchObject({ code: 'sidechat-error', status: 503 })
-  })
-})
-
-/** An inbox message as the durable log/splice shape carries it. */
-function inboxMessage(id: string, text: string): { id: string; content: { type: string; text: string }[] } {
-  return { id, content: [{ type: 'text', text }] }
-}
-
-describe('sidechat resume fences the inherited inbox by identity', () => {
-  it('drops only the ghosts the inherited prefix folds to, never the user\'s own queue', async () => {
-    // The seed prefix inserts a message the parent had ALREADY claimed (its
-    // claim splice lives inside the open turn the seed truncates away), plus
-    // a message this thread's user queued itself (inserted after the marker).
-    const child = agent('child', {
-      inheritedEventCount: 2,
-      events: [
-        ev('agent/inbox/spliced', 0, { target: 'next-turn', start: 0, inserted: [inboxMessage('ghost', 'parent task')] }),
-        ev('session/end-seed', 1, { inherited: true }),
-        ev('agent/inbox/spliced', 2, { target: 'next-turn', start: 0, inserted: [inboxMessage('mine', 'my own follow-up')] }),
-      ],
-      nextTurn: [inboxMessage('ghost', 'parent task'), inboxMessage('mine', 'my own follow-up')],
-    })
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.prompt']({ childId: 'child', text: 'next' })
-
-    expect(child.inbox.remove).toHaveBeenCalledTimes(1)
-    expect(child.inbox.remove).toHaveBeenCalledWith('ghost')
-    // The blanket clear would kill the user's legitimate queued input.
-    expect(child.inbox.clear).not.toHaveBeenCalled()
-    expect(child.followup).toHaveBeenCalledTimes(1)
-  })
-
-  it('never sweeps on the create path (nothing of the thread\'s own can be queued yet)', async () => {
-    const parent = agent('parent', { events: [] })
-    const child = agent('child', {
-      inheritedEventCount: 2,
-      events: [
-        ev('agent/inbox/spliced', 0, { target: 'next-turn', start: 0, inserted: [inboxMessage('ghost', 'parent task')] }),
-        ev('session/end-seed', 1, { inherited: true }),
-      ],
-      nextTurn: [inboxMessage('ghost', 'parent task')],
-    })
-    const services = happyServices(parent, child)
-    services.agents.get = vi.fn((id: unknown) => (id === 'child' ? child : parent))
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.start']({ sessionId: 'parent', question: 'q' })
-    expect(child.inbox.clear).toHaveBeenCalledTimes(1)
-    expect(child.inbox.remove).not.toHaveBeenCalled()
-  })
-
-  it('does not deliver a second boundary when the first is still unclaimed', async () => {
-    const child = agent('child', {
-      events: [],
-      nextStep: [inboxMessage('b1', `${SIDE_BOUNDARY_PROMPT}\n\nsnapshot`)],
-      nextTurn: [inboxMessage('q1', 'first question')],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.prompt']({ childId: 'child', text: 'second question' })
-    // Exactly one follow-up (the new question); no second boundary injection.
-    expect(child.inject).not.toHaveBeenCalled()
-    expect(child.followup).toHaveBeenCalledTimes(1)
-    const message = child.followup.mock.calls[0]![0] as { content: { text: string }[] }
-    expect(message.content[0]!.text).toBe('second question')
-  })
-})
-
-describe('sidechat.events pending queue', () => {
-  it('projects the live inbox in claim order (next-step before next-turn)', async () => {
-    const child = agent('child', {
-      events: threadLog(),
-      nextStep: [inboxMessage('s1', 'steering')],
-      nextTurn: [inboxMessage('t1', 'queued turn')],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.pending).toEqual([
-      { id: 's1', target: 'next-step', text: 'steering' },
-      { id: 't1', target: 'next-turn', text: 'queued turn' },
-    ])
-  })
-
-  it('reports nothing pending for a cold thread', async () => {
-    const child = agent('child', { events: threadLog(), nextTurn: [inboxMessage('t1', 'queued')] })
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.pending).toEqual([])
-  })
-
-  it('degrades to nothing pending when the inbox is not readable', async () => {
-    const child = agent('child', { events: threadLog() })
-    Object.defineProperty(child.inbox, 'nextTurn', {
-      get: () => { throw new Error('no inbox projection') },
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const result = await api['sidechat.events']({ childId: 'child' })
-    expect(result.pending).toEqual([])
-  })
-})
-
-describe('sidechat.dequeue', () => {
-  it('removes one pending message by id', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.dequeue']({ childId: 'child', messageId: 'm1' }))
-      .resolves.toEqual({ accepted: true, removed: 1 })
-    expect(child.inbox.remove).toHaveBeenCalledWith('m1')
-    expect(child.inbox.clear).not.toHaveBeenCalled()
-  })
-
-  it('clears the whole queue and reports how many rows it held', async () => {
-    const child = agent('child', {
-      events: threadLog(),
-      nextStep: [inboxMessage('s1', 'steering')],
-      nextTurn: [inboxMessage('t1', 'queued')],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.dequeue']({ childId: 'child' }))
-      .resolves.toEqual({ accepted: true, removed: 2 })
-    expect(child.inbox.clear).toHaveBeenCalledTimes(1)
-  })
-
-  it('reports nothing removed for a cold thread and rejects a blank id', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.dequeue']({ childId: 'child', messageId: 'm1' }))
-      .resolves.toEqual({ accepted: true, removed: 0 })
-    await expect(api['sidechat.dequeue']({ childId: 'child', messageId: '' }))
-      .rejects.toMatchObject({ code: 'bad-request' })
-  })
-})
-
-describe('sidechat.models and sidechat.model', () => {
-  it('passes the host catalog through and degrades when the service is absent', async () => {
-    const services = happyServices(undefined, agent('child'))
-    const catalog = {
-      default: { provider: 'p1', model: 'm1' },
-      groups: [{ id: 'p1', name: 'Provider 1', models: [{ id: 'm1', name: 'Model 1' }] }],
-      failures: [{ id: 'p2', message: 'no key' }],
-    }
-    const api = buildSidechatApi(ctxWith({
-      ...services,
-      sessionController: { modelCatalog: vi.fn(async () => catalog) },
-    }))
-    await expect(api['sidechat.models']({})).resolves.toEqual({
-      available: true,
-      default: catalog.default,
-      groups: catalog.groups,
-      failures: catalog.failures,
-    })
-
-    const bare = buildSidechatApi(ctxWith(services))
-    await expect(bare['sidechat.models']({})).resolves.toEqual({ available: false, groups: [], failures: [] })
-  })
-
-  it('reports an unreadable catalog as unavailable instead of failing', async () => {
-    const services = happyServices(undefined, agent('child'))
-    const api = buildSidechatApi(ctxWith({
-      ...services,
-      sessionController: { modelCatalog: vi.fn(async () => { throw new Error('boom') }) },
-    }))
-    const result = await api['sidechat.models']({})
-    expect(result.available).toBe(false)
-    expect(result.failures).toEqual([{ id: 'host', message: 'boom' }])
-  })
-
-  it('normalizes and applies a selection for the live thread', async () => {
-    const child = agent('child-model', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const resolveCallConfig = vi.fn(async () => ({ provider: 'p2', model: 'm2', reasoningEffort: 'high' }))
-    const api = buildSidechatApi(ctxWith({ ...services, llm: { resolveCallConfig } }))
-    await expect(api['sidechat.model']({ childId: 'child-model', provider: 'p2', model: 'm2', reasoningEffort: 'high' }))
-      .resolves.toEqual({
-        accepted: true,
-        selection: { provider: 'p2', model: 'm2', reasoningEffort: 'high' },
-      })
-    expect(resolveCallConfig).toHaveBeenCalledTimes(1)
-    // `select()` is the durable commit in 0.2.2: it appends `model/selection`
-    // itself, so the route must NOT append a second one.
-    expect(child.model.select).toHaveBeenCalledWith({
-      provider: 'p2',
-      model: 'm2',
-      reasoningEffort: expect.anything(),
-    })
-    expect(child.session.append).not.toHaveBeenCalled()
-    // The thread is claimed once: the first switch both SEEDS the agent's model
-    // from the thread's recorded selection and applies the requested one, so
-    // the second switch adds exactly one more select — no re-seed, no second
-    // install — which is what the removed "install once" listener count proved.
-    const selections = child.model.select.mock.calls.length
-    expect(selections).toBe(2)
-    await api['sidechat.model']({ childId: 'child-model', provider: 'p2', model: 'm2' })
-    expect(child.model.select.mock.calls.length).toBe(selections + 1)
-  })
-
-  it('rejects an unavailable model with a bad-request', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith({
-      ...services,
-      llm: { resolveCallConfig: vi.fn(async () => { throw new Error('provider "p9" is not registered') }) },
-    }))
-    await expect(api['sidechat.model']({ childId: 'child', provider: 'p9', model: 'm9' }))
-      .rejects.toMatchObject({ code: 'bad-request', status: 400 })
-    expect(child.model.select).not.toHaveBeenCalled()
-    expect(child.session.append).not.toHaveBeenCalled()
-  })
-
-  it('cold-resumes the thread before applying a selection', async () => {
-    // Its own thread id: the claimed-thread map is module state, so reusing a
-    // previously claimed id would (correctly) skip the first-claim seeding.
-    const child = agent('child-p3', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    const api = buildSidechatApi(ctxWith(services))
-    await api['sidechat.model']({ childId: 'child-p3', provider: 'p3', model: 'm3' })
-    expect(services.resume).toHaveBeenCalledTimes(1)
-    // The agent's own model handle records and applies the choice; the route
-    // does not append the event a second time.
-    expect(child.model.select).toHaveBeenCalledWith({ provider: 'p3', model: 'm3' })
-    expect(child.session.append).not.toHaveBeenCalled()
-  })
-})
-
-describe('sidechat.info reports the effective route', () => {
-  it('reads the live agent\'s logged selection, not its frozen options', async () => {
-    const child = agent('child', {
-      provider: 'stale',
-      model: 'stale-model',
-      events: [
-        ev('request/header', 0, { header: { config: { provider: 'live', model: 'live-model', reasoningEffort: 'high' } } }),
-      ],
-    })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.info']({ childId: 'child' })).resolves.toEqual({
-      images: { available: false },
-      live: true,
-      status: 'idle',
-      provider: 'live',
-      model: 'live-model',
-      reasoningEffort: 'high',
-      preset: 'preset-a',
-    })
-  })
-
-  it('falls back to the frozen options when the log records no selection', async () => {
-    const child = agent('child', { events: threadLog() })
-    const services = happyServices(undefined, child)
-    const api = buildSidechatApi(ctxWith(services))
-    const info = await api['sidechat.info']({ childId: 'child' })
-    expect(info).toMatchObject({ live: true, provider: 'test', model: 'model-x' })
-  })
-
-  it('reads a cold thread\'s selection from its persisted log', async () => {
-    const services = happyServices(undefined, agent('child'))
-    services.agents.get = vi.fn((_id: unknown) => undefined)
-    services.open.mockImplementation(async () => ({
-      header: { agentPreset: 'preset-a' },
-      inheritedEventCount: 0,
-      read: async () => ({
-        events: [ev('model/selection', 0, { provider: 'cold', model: 'cold-model' })],
-      }),
-      close: async () => {},
-    }))
-    const api = buildSidechatApi(ctxWith(services))
-    await expect(api['sidechat.info']({ childId: 'child' })).resolves.toEqual({
-      images: { available: false },
-      live: false,
-      preset: 'preset-a',
-      provider: 'cold',
-      model: 'cold-model',
-    })
   })
 })

@@ -19,7 +19,6 @@
  * own. See docs/plans/2026-10-05-bottom-terminal-tab.md.
  */
 import { IconCodeOutlineRegular, IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useCallback, useSyncExternalStore } from 'react'
 import {
   changesTabIcon, filesTabIcon, sidechatTabIcon, tasksTabIcon, terminalTabIcon,
 } from './tab-icons.tsx'
@@ -31,79 +30,15 @@ import { CommitModelSettings } from '../changes/CommitModelSettings.tsx'
 import { ChangesTab, opCountOf } from '../changes/ChangesTab.tsx'
 import { DiffTab } from '../DiffTab.tsx'
 import { SubagentView } from '../SubagentView.tsx'
-import { consumeSidechatSeed, SideChatView, sidechatThreadIdOf } from '../SideChatView.tsx'
+import { NativeSidechatTab, sidechatThreadIdOf } from '../NativeSidechatTab.tsx'
 import { LazyTerminalBottom } from '../terminal-lazy.tsx'
 import { INSTANCE_FIELD, closeBottomTerminal, webTerminals } from '../terminal-client.ts'
 import { api } from '../api.ts'
-import { sidechatSubmitKeyOf, sidechatTabsModeOf } from '../prefs.ts'
-import {
-  SIDECHAT_SUBMIT_KEY_DEFAULT, SIDECHAT_SUBMIT_KEY_SETTING,
-  SIDECHAT_TABS_DEFAULT, SIDECHAT_TABS_SETTING,
-} from '../../prefs-shared.ts'
+import { sidechatTabsModeOf } from '../prefs.ts'
+import { SIDECHAT_TABS_DEFAULT, SIDECHAT_TABS_SETTING } from '../../prefs-shared.ts'
+import { allStateLeaves } from '../state.ts'
 import type { Context } from '../../context-types.ts'
-import type { TabComponentProps, TabDescriptor } from '../service.ts'
-
-/** Host session surface (`ctx.get('uiWorkspace')`). Archive is optional. */
-interface ArchiveSessionFace {
-  archiveSession?: (sessionId: string, options: { stopActivity: boolean }) => Promise<void>
-}
-
-/**
- * Hide a closed Side Chat thread, then release its live agent.
- *
- * `stopActivity` settles a running turn before the session leaves the list.
- * The workspace service is optional: a missing service or a rejected archive
- * still disposes, and the close path itself never rejects. An unbound tab
- * never reaches here.
- */
-function releaseSidechat(ctx: Context, threadId: string): void {
-  const dispose = (): void => {
-    void api.sidechatDispose(threadId).catch(() => {})
-  }
-  void (async () => {
-    try {
-      const service = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
-      // Method call: an unbound `archiveSession` would lose the service as `this`.
-      if (service?.archiveSession !== undefined) {
-        await service.archiveSession(threadId, { stopActivity: true })
-      }
-    } catch {
-      // Archive is best-effort. Dispose still runs in finally.
-    } finally {
-      dispose()
-    }
-  })()
-}
-
-/**
- * The side-chat tab body.
- *
- * The composer's submit gesture is a user preference, so it must not be frozen
- * at mount: this body subscribes to the sidebar store's prefs snapshot (its
- * identity only changes on a settings write) and hands the resolved mode to
- * the view, which makes flipping the setting in the Side card settings page
- * reach an ALREADY MOUNTED tab. The value itself lives in the side-chat
- * feature's own plugin-owned settings blob (see `prefs-shared.ts`).
- * @param props - the composed tab props (ctx / store / scope / tab / visible).
- * @returns the side-chat view bound to the live submit-key preference.
- */
-function SideChatTab(props: TabComponentProps) {
-  const { ctx, store, scope, tab, visible } = props
-  const prefs = useSyncExternalStore(
-    useCallback((notify: () => void) => store.subscribe(notify), [store]),
-    useCallback(() => store.getSnapshot().prefs, [store]),
-  )
-  return (
-    <SideChatView
-      ctx={ctx}
-      scope={scope}
-      tab={tab}
-      visible={visible}
-      submitKey={sidechatSubmitKeyOf(prefs)}
-      multipleTabs={sidechatTabsModeOf(prefs) === 'multiple'}
-    />
-  )
-}
+import type { TabDescriptor } from '../service.ts'
 
 /**
  * A fresh, collision-resistant id for a tab minted at open time.
@@ -132,6 +67,10 @@ function freshId(): string {
 
 /** The 6 built-in tab descriptors (the host owns the right-Sidebar terminal and browser). */
 export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
+  const multipleSidechats = () => {
+    const service = ctx.get?.('betterSidebar')
+    return service !== undefined && sidechatTabsModeOf(service.getSnapshot().prefs) === 'multiple'
+  }
   return [
     {
       id: 'editor',
@@ -304,33 +243,15 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
     },
     {
       id: 'sidechat',
-      // The page mode is a user preference: the shared page (today's default)
-      // keeps the host's one-page identity, while "one page per thread" opts
-      // into independent native occurrences. A predicate keeps the native
-      // registration and service dedupe in step with the settings write.
-      multiple: () => {
-        const service = ctx.get('betterSidebar')
-        return service !== undefined && sidechatTabsModeOf(service.getSnapshot().prefs) === 'multiple'
-      },
+      multiple: multipleSidechats,
       title: () => t('sideChat'),
       description: () => t('guideDescSidechat'),
       icon: sidechatTabIcon,
       order: 35,
-      // Codex-style: EVERY side conversation is its own tab. A plain open
-      // mints a fresh tab flagged `autoCreate` (the view creates the EMPTY
-      // thread on mount); a thread switch from the header menu parks the
-      // target id for a deterministic `sidechat:<threadId>` reattach tab.
-      createTab: () => {
-        const threadId = consumeSidechatSeed()
-        if (threadId !== undefined) {
-          return {
-            tab: {
-              id: `sidechat:${threadId}`,
-              type: 'sidechat',
-              title: t('sideChat'),
-              meta: { threadId },
-            },
-          }
+      createTab: (state) => {
+        if (!multipleSidechats()) {
+          const existing = allStateLeaves(state).flatMap(leaf => leaf.tabs).find(tab => tab.type === 'sidechat')
+          if (existing !== undefined) return { tab: existing }
         }
         return {
           tab: {
@@ -341,24 +262,12 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
           },
         }
       },
-      // One tab per thread: an already-open thread focuses instead of
-      // duplicating; unbound fresh tabs never dedupe (each mints its own).
-      dedupeKey: (tab) => sidechatThreadIdOf(tab),
-      // A bound thread is archived on close, then its live agent is released.
-      // Saving a copy first is the header's existing "save as new session";
-      // that action (and the explicit archive control) is unchanged. An
-      // unbound fresh tab has no session, so close cleans nothing up.
+      dedupeKey: sidechatThreadIdOf,
       onClose: (tab) => {
         const threadId = sidechatThreadIdOf(tab)
-        if (threadId !== undefined) releaseSidechat(ctx, threadId)
+        // Release the agent originally created by sidechat.start. Keep its history selectable.
+        if (threadId !== undefined) void api.sidechatDispose(threadId).catch(() => {})
       },
-      // The composer's submit gesture (Enter vs Cmd/Ctrl+Enter) is a
-      // plugin-owned setting: a select row under the side-chat card's gear in
-      // the Side card settings page, persisted in
-      // `pluginSettings.sidechat` — the feature-scoped seam, so no host
-      // PrefsSchema field is involved. `SideChatTab` reads it live, and
-      // `defaultValue` keeps the row honest before the first write (a fresh
-      // document has no blob, while the composer already sends on Enter).
       settings: {
         pluginToggles: [{
           key: SIDECHAT_TABS_SETTING,
@@ -378,27 +287,9 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
               desc: () => t('settingsSidechatTabsMultipleDesc'),
             },
           ],
-        }, {
-          key: SIDECHAT_SUBMIT_KEY_SETTING,
-          type: 'select',
-          defaultValue: SIDECHAT_SUBMIT_KEY_DEFAULT,
-          title: () => t('settingsSidechatSubmitKeyTitle'),
-          desc: () => t('settingsSidechatSubmitKeyDesc'),
-          options: [
-            {
-              value: 'enter',
-              title: () => t('settingsSidechatSubmitEnter'),
-              desc: () => t('settingsSidechatSubmitEnterDesc'),
-            },
-            {
-              value: 'mod-enter',
-              title: () => t('settingsSidechatSubmitModEnter'),
-              desc: () => t('settingsSidechatSubmitModEnterDesc'),
-            },
-          ],
         }],
       },
-      component: SideChatTab,
+      component: NativeSidechatTab,
     },
     {
       // The bottom workbench's terminal (#774). NOT the host's right-Sidebar

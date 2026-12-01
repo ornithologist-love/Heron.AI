@@ -379,7 +379,7 @@ export function insertWorkspaceReference(ctx: Context, sessionId: string, path: 
   try {
     const snapshot = ctx.get('workspaces')?.list.getSnapshot()
     const root = snapshot?.phase === 'ready' && snapshot.state === 'idle'
-      ? snapshot.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path
+      ? snapshot.items.find(workspace => workspace.sessionIds.some(id => id === sessionId))?.path
       : undefined
     const relative = workspaceRelativePath(root, path)
     if (relative === undefined) {

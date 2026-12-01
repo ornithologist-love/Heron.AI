@@ -35,7 +35,6 @@ import { compileExcludePatterns } from './exclude-patterns.ts'
 import { decodeHtmlUrl } from './html-route.ts'
 import { registerBundleRoute } from './bundle-route.ts'
 import { createDirectoryWatchers, type DirectoryWatchers } from './fs-watch.ts'
-import { createSidechatPushHub } from './sidechat-push.ts'
 import { launchExternal } from './open-external.ts'
 import { createArchiveTasks, respondArchiveDownload, type ArchiveTasks } from './archive-route.ts'
 import * as git from './git.ts'
@@ -47,8 +46,6 @@ import { buildTeamsApi, type SidebarTeamsRoutes } from './team-routes.ts'
 import { buildWorkflowsApi, type SidebarWorkflowRoutes } from './workflow-routes.ts'
 import { buildSidechatApi } from './sidechat-routes.ts'
 import { createAssistantLiveBuffer, type AssistantLiveBuffer } from './assistant-live.ts'
-import { readSidechatImage } from './sidechat-routes.ts'
-import { SIDECHAT_METADATA_BYTES, sidechatPromptBodyLimit } from './sidechat-image-admission.ts'
 import { readJsonBody, readTextBody, requireString, SidebarError, writeError, writeJson, writeOk } from './wire.ts'
 import { byteRangeOf, streamFileToResponse } from './file-stream.ts'
 import { fileReadError } from './fs-read-error.ts'
@@ -86,8 +83,6 @@ export type { Context } from './context-types.ts'
 export type { BetterSidebarHost, HostOpenReceipt, HostTabOpen, HostTabParams } from './host-tab-contract.ts'
 export type {
   BetterSidebarService,
-  SidechatSurface,
-  SidechatSurfaceAdapter,
   TabDescriptor,
   TabComponentProps,
   FileViewerDescriptor,
@@ -750,7 +745,6 @@ function buildApi(
   getSettings: () => SidebarSettingsFace | undefined,
   assistantLive: AssistantLiveBuffer,
   archiveTasks: ArchiveTasks,
-  sidechatSignal: AbortSignal,
 ): Record<string, ApiMethod> {
   /**
    * Same-key sharing for the shared cwd path. Every file/Git route below
@@ -1309,7 +1303,7 @@ function buildApi(
     // identities are fenced from the generic session RPCs (agent-lookup
     // ownership), and the thread is created with a CUSTOM seed the stock
     // fork APIs cannot express.
-    ...buildSidechatApi(ctx, assistantLive, resolved, sidechatSignal),
+    ...buildSidechatApi(ctx, assistantLive, resolved),
   }
 }
 
@@ -1642,11 +1636,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   })
 
   // ── JSON API ────────────────────────────────────────────────────────────
-  // The live assistant stream buffer: DSH 0.1.5 publishes in-flight model
-  // deltas as process-local `agent/assistant-stream` frames instead of the
-  // durable `assistant/chunk` events 0.1.2 logged, so the side-chat
-  // transcript and the inherited in-progress snapshot read them here. The
-  // effect releases the listener on fiber disposal.
+  // Capture the parent’s in-progress output when building a side-thread seed.
   const assistantLive = createAssistantLiveBuffer(ctx)
   ctx.effect(() => () => { assistantLive.dispose() }, 'dsh-better-sidebar: live assistant stream buffer')
   // One archive task table per mount: the `archive.build` / `archive.status`
@@ -1655,30 +1645,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   // an unmounted plugin must not leave orphan archives in the OS temp dir.
   const archiveTasks = createArchiveTasks()
   ctx.effect(() => () => { archiveTasks.dispose() }, 'dsh-better-sidebar: archive task table')
-  const sidechatLifetime = new AbortController()
-  ctx.effect(() => () => { sidechatLifetime.abort() }, 'dsh-better-sidebar: sidechat admissions')
-  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks, sidechatLifetime.signal)
-  // Concurrent LARGE-prompt admissions. Only a prompt body that may carry
-  // encoded images is counted: the prompt's JSON metadata is capped at
-  // SIDECHAT_METADATA_BYTES, so a body past that threshold is the only one
-  // that can hold image bytes. Pure-text prompts never reach it — an earlier
-  // counter charged EVERY `sidechat.prompt` and rejected plain text with a
-  // bogus 503 "Too many image admissions".
-  //
-  // A slot is taken from the declared `content-length` before reading, or
-  // while streaming bytes for a chunked body. Exceeding the cap answers 413
-  // `too-large` — the repo's status for an over-cap body (see readJsonBody) —
-  // instead of a retryable 503.
-  const SIDECHAT_LARGE_PROMPT_ADMISSIONS = 2
-  let largePromptAdmissions = 0
-  const reserveLargePrompt = (): (() => void) => {
-    if (largePromptAdmissions >= SIDECHAT_LARGE_PROMPT_ADMISSIONS) {
-      throw new SidebarError('too-large', 'Too many image admissions; try again', 413)
-    }
-    largePromptAdmissions++
-    let released = false
-    return () => { if (!released) { released = true; largePromptAdmissions-- } }
-  }
+  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks)
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/sidebar/api',
@@ -1697,27 +1664,12 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
         writeError(res, new SidebarError('not-found', 'unknown sidebar API method', 404))
         return
       }
-      const imagePrompt = method === 'sidechat.prompt'
-      let releaseImagePrompt: (() => void) | undefined
-      const admitLargePrompt = (): void => { releaseImagePrompt ??= reserveLargePrompt() }
       const controller = method === 'changes.ops' ? new AbortController() : undefined
       const response = controller === undefined ? undefined : res as ServerResponse
       const abort = (): void => { controller?.abort() }
       response?.once('close', abort)
       try {
-        // Browsers send content-length for a string-body fetch; refuse before
-        // reading when the declared size can already carry image bytes.
-        if (imagePrompt) {
-          const declared = Number(req.headers['content-length'])
-          if (Number.isFinite(declared) && declared > SIDECHAT_METADATA_BYTES) admitLargePrompt()
-        }
-        const payload = await readJsonBody(
-          req,
-          imagePrompt ? sidechatPromptBodyLimit(ctx) : undefined,
-          // A chunked (or lying-header) body is counted as soon as the bytes
-          // it delivered could hold an image.
-          imagePrompt ? total => { if (total > SIDECHAT_METADATA_BYTES) admitLargePrompt() } : undefined,
-        )
+        const payload = await readJsonBody(req)
         // Own properties only. The dispatch table is an object literal, so a
         // bare lookup resolved Object.prototype members as "methods":
         // POST /sidebar/api/constructor answered 200 {}, toString answered
@@ -1732,30 +1684,10 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
       } catch (error) {
         if (controller?.signal.aborted !== true) writeError(res, error)
       } finally {
-        releaseImagePrompt?.()
         response?.off('close', abort)
       }
     },
   }), 'dsh-better-sidebar: /sidebar/api routes')
-
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: '/sidebar/sidechat-image',
-    handler: async (req, res) => {
-      if (!fence(req)) { writeError(res, new SidebarError('forbidden', 'forbidden', 403)); return }
-      if (req.method !== 'GET') { writeError(res, new SidebarError('method-error', 'method not allowed', 405)); return }
-      try {
-        const params = new URL(req.url ?? '/', 'http://dsh.internal').searchParams
-        const childId = params.get('childId')
-        const messageId = params.get('messageId')
-        const index = params.get('blockIndex')
-        if (!childId || !messageId || index === null || !/^\d+$/.test(index)) throw new SidebarError('bad-request', 'childId, messageId and blockIndex are required')
-        const image = await readSidechatImage(ctx, childId, messageId, Number(index))
-        res.writeHead(200, { 'content-type': image.ref.mediaType, 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' })
-        res.end(image.data)
-      } catch (error) { writeError(res, error) }
-    },
-  }), 'dsh-better-sidebar: sidechat image route')
 
   // ── Raw upload route ───────────────────────────────────────────────────
   // One request writes one file without JSON/base64 inflation. Folder uploads
@@ -2063,28 +1995,6 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
     },
   }), 'dsh-better-sidebar: file-tree watch WebSocket')
 
-  // ── Side-chat live push WebSocket ──────────────────────────────────────
-  // The side-chat transcript polls `sidechat.events`; this socket tells it
-  // WHEN to pull instead, so a streaming answer, a just-claimed message and a
-  // finished tool call appear immediately rather than on the next 2s tick.
-  // Frames carry only the stale thread id (never event bodies), so the
-  // transcript transport, its afterSeq deltas and its tail cap are unchanged.
-  const sidechatWss = new WebSocketServer({ noServer: true })
-  const sidechatPush = createSidechatPushHub(ctx)
-  ctx.effect(() => () => { sidechatPush.dispose() }, 'dsh-better-sidebar: side-chat push hub')
-  ctx.effect(() => ctx.webServer.registerUpgrade({
-    path: '/sidebar/ws/sidechat',
-    handler: (req, socket, head) => {
-      if (!fence(req)) {
-        socket.destroy()
-        return
-      }
-      sidechatWss.handleUpgrade(req as unknown as IncomingMessage, socket as unknown as Duplex, head as Buffer, (ws) => {
-        sidechatPush.attach(ws)
-      })
-    },
-  }), 'dsh-better-sidebar: side-chat push WebSocket')
-
   ctx.effect(() => () => {
     openToolsDisposers?.()
     agentOpenRegistry.dispose()
@@ -2096,7 +2006,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
     // The sockets' own `close` handlers stay the ones releasing those
     // resources (they are idempotent, and a socket already closing ignores a
     // second close).
-    for (const wss of [agentOpenWss, fsWatchWss, sidechatWss]) {
+    for (const wss of [agentOpenWss, fsWatchWss]) {
       for (const client of wss.clients) client.close()
       wss.close()
     }

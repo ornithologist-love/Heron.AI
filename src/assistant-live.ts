@@ -2,8 +2,8 @@
  * Process-local live assistant stream buffer (DSH 0.1.5+).
  *
  * 0.1.2 appended a durable `assistant/chunk` session event for every model
- * delta, so the side-chat transcript and the inherited in-progress snapshot
- * could read streaming text straight out of the session log. 0.1.5 removed
+ * delta, so the inherited in-progress snapshot could read streaming text
+ * straight out of the session log. 0.1.5 removed
  * that event: an in-flight attempt now publishes `agent/assistant-stream`
  * frames (start / chunk / end) that are NOT part of the log, and the durable
  * record lands only at settlement — `assistant/message` (with the exact
@@ -12,8 +12,8 @@
  *
  * This module folds those frames into a bounded per-session buffer of
  * normalized chunks — the same information the old `assistant/chunk` events
- * carried — so the plugin keeps a live transcript and an honest in-progress
- * snapshot. The buffer is cleared when an attempt ends, so a settled step
+ * carried — so a new side thread can capture the parent’s in-progress
+ * output. The buffer is cleared when an attempt ends, so a settled step
  * never duplicates its durable message.
  */
 import type { Context } from './context-types.ts'

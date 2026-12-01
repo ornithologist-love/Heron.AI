@@ -24,16 +24,16 @@ import type { Context } from '../src/context-types.ts'
 import { api } from '../src/client/api.ts'
 import { createBetterSidebarService, isMultipleTab } from '../src/client/service.ts'
 import { planFsReadOutcome } from '../src/client/editor-load.ts'
-import { createSidebarStore } from '../src/client/state.ts'
+import { allStateLeaves, createSidebarStore } from '../src/client/state.ts'
 import { builtinTabs } from '../src/client/builtins/tabs.tsx'
 import { registerBuiltins } from '../src/client/builtins/index.ts'
-import { parkSidechatReopen } from '../src/client/SideChatView.tsx'
 import { terminalInstanceOf } from '../src/client/terminal-client.ts'
 
 function setup(): { service: ReturnType<typeof createBetterSidebarService>; store: ReturnType<typeof createSidebarStore>; dispose: () => void } {
   const store = createSidebarStore()
   const service = createBetterSidebarService(store)
-  const dispose = registerBuiltins({} as Context, service)
+  const ctx = { get: (key: string) => key === 'betterSidebar' ? service : undefined } as unknown as Context
+  const dispose = registerBuiltins(ctx, service)
   return { service, store, dispose }
 }
 
@@ -144,36 +144,35 @@ describe('built-in tab registrations', () => {
     expect(sidechat?.hidden).not.toBe(true)
   })
 
-  it('side chat page mode is dynamic and defaults to the shared page', () => {
+  it('side chat page mode is dynamic and defaults to one tab per thread', () => {
     const store = createSidebarStore()
     const service = createBetterSidebarService(store)
     const ctx = { get: (key: string) => key === 'betterSidebar' ? service : undefined } as unknown as Context
     const descriptor = builtinTabs(ctx).find(tab => tab.id === 'sidechat')
     if (descriptor === undefined) throw new Error('sidechat descriptor missing')
-    expect(isMultipleTab(descriptor)).toBe(false)
-    store.setPrefs({ ...store.getPrefs(), pluginSettings: { sidechat: { tabs: 'multiple' } } })
     expect(isMultipleTab(descriptor)).toBe(true)
+    store.setPrefs({ ...store.getPrefs(), pluginSettings: { sidechat: { tabs: 'single' } } })
+    expect(isMultipleTab(descriptor)).toBe(false)
   })
 
-  it('side chat mints one tab per thread (Codex-style multi-instance)', () => {
-    const { service } = setup()
-    const sidechat = service.getTab('sidechat')
-    expect(sidechat?.single).not.toBe(true)
-    // A plain open mints a fresh autoCreate tab (the view creates the
-    // thread on mount); two opens never collide. (createTab ignores the
-    // state argument for sidechat — the cast stands in for it.)
-    const first = sidechat?.createTab?.(undefined as never)
-    const second = sidechat?.createTab?.(undefined as never)
-    expect(first?.tab.meta).toEqual({ autoCreate: true })
-    expect(first?.tab.id).not.toBe(second?.tab.id)
-    // A parked reopen target mints the deterministic reattach tab, and
-    // dedupeKey focuses an already-open thread instead of duplicating it.
-    parkSidechatReopen('session-t1')
-    const reopen = sidechat?.createTab?.(undefined as never)
-    expect(reopen?.tab.id).toBe('sidechat:session-t1')
-    expect(reopen?.tab.meta).toEqual({ threadId: 'session-t1' })
-    expect(sidechat?.dedupeKey?.(reopen!.tab)).toBe('session-t1')
-    expect(sidechat?.dedupeKey?.(first!.tab)).toBeUndefined()
+  it('deduplicates separate tabs by thread and reuses shared Side Chat when configured', () => {
+    const { service, store } = setup()
+    store.setSession('test-parent')
+    const open = (threadId?: string) => service.openTab({
+      type: 'sidechat',
+      ...(threadId === undefined ? {} : { meta: { threadId } }),
+    })
+    const threads = () => allStateLeaves(store.getSnapshot().state!).flatMap(leaf =>
+      leaf.tabs.filter(tab => tab.type === 'sidechat').map(tab => tab.meta))
+    open('test-child-a')
+    open('test-child-b')
+    open('test-child-a')
+    expect(threads()).toEqual([{ threadId: 'test-child-a' }, { threadId: 'test-child-b' }])
+    store.setSession('test-parent-single')
+    store.setPrefs({ ...store.getPrefs(), pluginSettings: { sidechat: { tabs: 'single' } } })
+    open()
+    open()
+    expect(threads()).toEqual([{ autoCreate: true }])
   })
 
   it('mints Side Chat and terminal tab ids without crypto.randomUUID (#1166)', () => {
@@ -190,8 +189,11 @@ describe('built-in tab registrations', () => {
       const tabs = builtinTabs({} as Context)
       const sidechat = tabs.find(tab => tab.id === 'sidechat')
       const terminal = tabs.find(tab => tab.id === 'terminal-bottom')
-      const firstChat = sidechat?.createTab?.(undefined as never)
-      const secondChat = sidechat?.createTab?.(undefined as never)
+      const store = createSidebarStore()
+      store.setSession('test-parent')
+      const state = store.getSnapshot().state!
+      const firstChat = sidechat?.createTab?.(state)
+      const secondChat = sidechat?.createTab?.(state)
       expect(firstChat?.tab.id).toBeTruthy()
       expect(firstChat?.tab.id).not.toBe(secondChat?.tab.id)
       const firstShell = terminal?.createTab?.({} as never)
@@ -281,87 +283,21 @@ describe('built-in tab registrations', () => {
   })
 })
 
-describe('side chat close archives the bound thread', () => {
+describe('side chat close releases the legacy agent handle', () => {
   const scope = { sessionId: 'parent' }
 
   function bound(threadId: string) {
     return { id: `sidechat:${threadId}`, type: 'sidechat', title: 'Side Chat', meta: { threadId } }
   }
 
-  function ctxWithArchive(
-    archiveSession?: (sessionId: string, options: { stopActivity: boolean }) => Promise<void>,
-  ): Context {
-    return {
-      get: (name: string) => (
-        name === 'uiWorkspace' && archiveSession !== undefined ? { archiveSession } : undefined
-      ),
-    } as unknown as Context
-  }
-
-  function sidechatClose(ctx: Context) {
-    return builtinTabs(ctx).find(tab => tab.id === 'sidechat')?.onClose
-  }
-
+  const close = builtinTabs({} as Context).find(tab => tab.id === 'sidechat')?.onClose
   afterEach(() => { vi.restoreAllMocks() })
 
-  it('archives a bound thread with stopActivity, then disposes the live agent', async () => {
-    const order: string[] = []
-    let settle!: () => void
-    const gate = new Promise<void>(resolve => { settle = resolve })
-    const archiveSession = vi.fn(async (sessionId: string) => {
-      order.push(`archive:${sessionId}`)
-      await gate
-    })
-    const dispose = vi.spyOn(api, 'sidechatDispose').mockImplementation(async (childId) => {
-      order.push(`dispose:${childId}`)
-      return { accepted: true }
-    })
-    sidechatClose(ctxWithArchive(archiveSession))?.(bound('child-1'), scope)
-    expect(archiveSession).toHaveBeenCalledWith('child-1', { stopActivity: true })
-    expect(dispose).not.toHaveBeenCalled()
-    settle()
-    await vi.waitFor(() => {
-      expect(order).toEqual(['archive:child-1', 'dispose:child-1'])
-    })
-  })
-
-  it('still disposes when archive is unavailable or rejects, with no unhandled rejection', async () => {
-    const rejections: unknown[] = []
-    const onRejection = (reason: unknown): void => { rejections.push(reason) }
-    process.on('unhandledRejection', onRejection)
-    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
-    try {
-      sidechatClose(ctxWithArchive())?.(bound('child-missing'), scope)
-      const throwing = {
-        get: () => { throw new Error('no workspace service') },
-      } as unknown as Context
-      sidechatClose(throwing)?.(bound('child-throw'), scope)
-      const archiveSession = vi.fn(() => Promise.reject(new Error('archive failed')))
-      sidechatClose(ctxWithArchive(archiveSession))?.(bound('child-reject'), scope)
-      await vi.waitFor(() => {
-        expect(dispose.mock.calls.map(call => call[0])).toEqual(['child-missing', 'child-throw', 'child-reject'])
-      })
-      expect(archiveSession).toHaveBeenCalledWith('child-reject', { stopActivity: true })
-      await new Promise(resolve => { setTimeout(resolve, 0) })
-      expect(rejections).toEqual([])
-    } finally {
-      process.off('unhandledRejection', onRejection)
-    }
-  })
-
-  it('does not archive or dispose an unbound autoCreate tab', async () => {
-    const archiveSession = vi.fn(async () => {})
-    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
-    sidechatClose(ctxWithArchive(archiveSession))?.({
-      id: 'sidechat:new-1',
-      type: 'sidechat',
-      title: 'Untitled',
-      meta: { autoCreate: true },
-    }, scope)
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(archiveSession).not.toHaveBeenCalled()
-    expect(dispose).not.toHaveBeenCalled()
+  it('only asks the legacy agent owner to dispose when the closed tab has a thread', async () => {
+    const dispose = vi.spyOn(api, 'sidechatDispose').mockRejectedValue(new Error('agent already gone'))
+    close?.(bound('test-child'), scope)
+    close?.({ id: 'sidechat:new', type: 'sidechat', title: 'Untitled', meta: { autoCreate: true } }, scope)
+    expect(dispose.mock.calls).toEqual([['test-child']])
   })
 })
 

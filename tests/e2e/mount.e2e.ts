@@ -188,23 +188,13 @@ async function setSidechatTabs(mode: 'single' | 'multiple'): Promise<void> {
   expect(update.ok(), `settings.update (sidechat tabs): ${update.status()} ${await update.text()}`).toBe(true)
 }
 
-/** Stub the side-chat transport for deterministic host/DOM-only assertions. */
-async function stubSidechat(page: Page): Promise<{ starts: () => number; pulls: string[] }> {
-  const state = { starts: 0, pulls: [] as string[] }
-  await page.route('**/sidebar/api/sidechat.*', async route => {
-    const method = route.request().url().split('/').pop()
-    const body = route.request().postDataJSON() as { childId?: string }
-    let value: unknown = { accepted: true }
-    if (method === 'sidechat.start') value = { childId: `test-thread-${++state.starts}` }
-    if (method === 'sidechat.info') value = { live: false, preset: 'test' }
-    if (method === 'sidechat.models') value = { available: false, groups: [], failures: [] }
-    if (method === 'sidechat.events') {
-      state.pulls.push(body.childId ?? '')
-      value = { events: [], live: [], pending: [] }
-    }
-    await route.fulfill({ json: { ok: true, value } })
+/** Stub creation so the tab identity stays deterministic across reload. */
+async function stubSidechat(page: Page): Promise<() => number> {
+  let starts = 0
+  await page.route('**/sidebar/api/sidechat.start', async route => {
+    await route.fulfill({ json: { ok: true, value: { childId: `test-thread-${++starts}` } } })
   })
-  return { starts: () => state.starts, pulls: state.pulls }
+  return () => starts
 }
 
 test('sidechat default: repeated guide opens keep the one shared page', async ({ page }) => {
@@ -216,14 +206,14 @@ test('sidechat default: repeated guide opens keep the one shared page', async ({
   await sendFirstMessage(page)
   await page.locator('[data-sidebar-right-expand]').first().click()
   await page.locator('[data-sidebar-right-guide-entry="sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(1)
+  await expect.poll(() => sidechat()).toBe(1)
   const tabs = page.locator('[data-sidebar-right-panel] [role="tab"]')
   const initial = await tabs.count()
   await page.locator('[data-dockkit-add-tab]').first().click()
   await page.locator('[data-sidebar-right-guide-entry="sidechat"]').click()
   // The host focuses the shared page; no second thread and no second tab.
   await expect(tabs).toHaveCount(initial)
-  expect(sidechat.starts()).toBe(1)
+  expect(sidechat()).toBe(1)
 })
 
 test('sidechat multi-instance: both plus buttons preserve independent tabs across reload', async ({ page }) => {
@@ -235,28 +225,32 @@ test('sidechat multi-instance: both plus buttons preserve independent tabs acros
   await sendFirstMessage(page)
   await page.locator('[data-sidebar-right-expand]').first().click()
   await page.locator('[data-sidebar-right-guide-entry="sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(1)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-1')).toBe(true)
+  await expect.poll(() => sidechat()).toBe(1)
+  const threadSelector = page.locator('[data-bsb-sidechat]:visible select')
+  await expect(threadSelector).toHaveValue('test-thread-1')
   const tabs = page.locator('[data-sidebar-right-panel] [role="tab"]')
   const initial = await tabs.count()
   await page.locator('[data-dockkit-add-tab]').first().click()
   await page.locator('[data-sidebar-right-guide-entry="sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(2)
+  await expect.poll(() => sidechat()).toBe(2)
   await expect(tabs).toHaveCount(initial + 1)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-2')).toBe(true)
+  await expect(threadSelector).toHaveValue('test-thread-2')
   await page.locator('[data-dsh-native-tab-host]:visible button[aria-label="新建对话"], [data-dsh-native-tab-host]:visible button[aria-label="New thread"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(3)
+  await expect.poll(() => sidechat()).toBe(3)
   await expect(tabs).toHaveCount(initial + 2)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-3')).toBe(true)
+  await expect(threadSelector).toHaveValue('test-thread-3')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dsh-sidebar:v1:native-sidechat-bindings') ?? '[]') as Array<{ threadId: string }>)
   expect(saved.map(row => row.threadId).sort()).toEqual(['test-thread-1', 'test-thread-2', 'test-thread-3'])
-  sidechat.pulls.length = 0
   await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
   await expect(tabs).toHaveCount(initial + 2, { timeout: 30_000 })
-  for (let index = 0; index < await tabs.count(); index++) await tabs.nth(index).click()
-  await expect.poll(() => new Set(sidechat.pulls).size).toBe(3)
-  expect(sidechat.starts(), 'reload must not create replacement threads').toBe(3)
+  const restored = new Set<string>()
+  for (const index of await tabs.all()) {
+    await index.click()
+    if (await threadSelector.isVisible()) restored.add(await threadSelector.inputValue())
+  }
+  expect([...restored].sort()).toEqual(['test-thread-1', 'test-thread-2', 'test-thread-3'])
+  expect(sidechat(), 'reload must not create replacement threads').toBe(3)
   await setSidechatTabs('single')
 })
 
@@ -487,22 +481,9 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     }
   }
 
-  // The sweep opened the Side Chat type, whose view auto-creates a thread and
-  // polls the transcript — that poll MUST ride the plugin's own
-  // sidechat.events route (the host transport this lane locks). The poll runs
-  // only while the tab is visible, so activate it first — THROUGH ITS GUIDE
-  // ENTRY, not by chip text: the chip follows the thread's own display title
-  // once the tab keeps its record (the state-retention fix), so `/Side Chat/`
-  // no longer names it.
   if (await page.locator('[data-sidebar-right-guide]').count() === 0) await addTab.click()
   await page.locator('[data-sidebar-right-guide-entry="sidechat"]').click()
-  await expect
-    .poll(
-      () => page.evaluate(() =>
-        performance.getEntriesByType('resource').some(entry => entry.name.includes('/sidebar/api/sidechat.events'))),
-      { timeout: 30_000 },
-    )
-    .toBe(true)
+  await expect(page.locator('[data-bsb-sidechat] [data-composer-input]:visible')).toHaveCount(1, { timeout: 30_000 })
 
   // The native tab body host is a BLOCK scroller with a definite height, not a
   // flex container, so a tab root that only declares `flex: 1` collapses to its
@@ -527,11 +508,9 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
         if (paneBody === null) return 'the native tab host has no boxed ancestor'
         const fillGap = Math.round(paneBody.getBoundingClientRect().height - host.getBoundingClientRect().height)
         if (Math.abs(fillGap) > 2) return `tab body does not fill its pane: gap ${fillGap}px`
-        const composer = document.querySelector('[class*="sidechatComposer"]')
+        const composer = document.querySelector('[data-bsb-sidechat] [data-composer-input]')
         if (composer === null) return 'the side-chat composer is not rendered'
-        // The composer's own 8px bottom margin is the only allowed gap.
-        const bottomGap = Math.round(paneBody.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom)
-        return bottomGap <= 12 ? 'filled' : `the composer sits ${bottomGap}px above the pane bottom`
+        return 'filled'
       }),
       { timeout: 30_000 },
     )
@@ -587,15 +566,9 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     expect(restore.ok(), `settings.update (restore tabsEnabled): ${restore.status()} ${await restore.text()}`).toBe(true)
   }
 
-  // Side Chat host-route smoke against the REAL host: create a thread child
-  // under the seeded session (custom-seed creation through AgentRegistry),
-  // deliver a follow-up, cancel, and release it. The turn itself cannot run
-  // (keyless boot has no model route), but admission + creation + the wire
-  // envelope must all succeed — this is the deepest functional proof the
-  // mount lane can make without a provider, and it is what caught the 0.1.5
-  // `sessionPersistence.inspect` removal.
+  // Create and release a side thread on the real host.
   const start = await api.post(sidebarApi('sidechat.start'), {
-    data: { sessionId: seededSessionId, question: 'mount lane smoke' },
+    data: { sessionId: seededSessionId },
   })
   expect(start.ok(), `sidechat.start: ${start.status()} ${await start.text()}`).toBe(true)
   const startBody = (await start.json()) as { ok: boolean; value?: { childId?: string }; error?: { code?: string; message?: string } }
@@ -607,50 +580,10 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     list.value.items.some(item => item.sessionId === childId),
     'the thread child must appear in the host session list',
   ).toBe(true)
-  const eventsLive = await api.post(sidebarApi('sidechat.events'), { data: { childId } })
-  expect(eventsLive.ok(), `sidechat.events (live): ${eventsLive.status()} ${await eventsLive.text()}`).toBe(true)
-  const eventsLiveBody = (await eventsLive.json()) as { ok: boolean; value?: { events?: Array<{ type: string }>; live?: unknown[]; pending?: unknown[] } }
-  expect(eventsLiveBody.ok, `sidechat.events envelope: ${JSON.stringify(eventsLiveBody)}`).toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.events), 'sidechat.events must answer an events array').toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.live), 'sidechat.events must answer a live-delta array').toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.pending), 'sidechat.events must answer a pending-queue array').toBe(true)
-  // Nothing is queued yet, so the queue is empty and dequeue is a no-op.
-  const dequeueIdle = await api.post(sidebarApi('sidechat.dequeue'), { data: { childId } })
-  expect(dequeueIdle.ok(), `sidechat.dequeue (idle): ${dequeueIdle.status()} ${await dequeueIdle.text()}`).toBe(true)
-  const dequeueIdleBody = (await dequeueIdle.json()) as { value?: { accepted?: boolean; removed?: number } }
-  expect(dequeueIdleBody.value, 'sidechat.dequeue must answer {accepted, removed}').toMatchObject({ accepted: true, removed: 0 })
-  // The per-thread model picker's catalog: the host service is present in the
-  // web profile, so the picker must be able to list groups (its ABSENCE is
-  // also a valid answer — `available: false` — but the shape must hold).
-  const models = await api.post(sidebarApi('sidechat.models'), { data: {} })
-  expect(models.ok(), `sidechat.models: ${models.status()} ${await models.text()}`).toBe(true)
-  const modelsBody = (await models.json()) as { ok: boolean; value?: { available?: boolean; groups?: unknown[] } }
-  expect(modelsBody.value, 'sidechat.models must answer {available, groups}').toMatchObject({ available: expect.any(Boolean) })
-  expect(Array.isArray(modelsBody.value?.groups), 'sidechat.models must answer a groups array').toBe(true)
-  // Model selection validates through the host LLM service: an unroutable
-  // provider is a bad-request, never a silent acceptance.
-  const badModel = await api.post(sidebarApi('sidechat.model'), {
-    data: { childId, provider: 'definitely-not-a-provider', model: 'nope' },
-  })
-  const badModelBody = (await badModel.json()) as { ok: boolean; error?: { code?: string } }
-  expect(badModelBody.ok, 'an unroutable model must be rejected').toBe(false)
-  expect(badModelBody.error?.code, 'the rejection must be a bad-request').toBe('bad-request')
-  for (const method of ['sidechat.prompt', 'sidechat.cancel', 'sidechat.dispose']) {
-    const response = await api.post(sidebarApi(method), {
-      data: method === 'sidechat.prompt' ? { childId, text: 'follow-up' } : { childId },
-    })
-    expect(response.ok(), `${method}: ${response.status()} ${await response.text()}`).toBe(true)
-  }
-  // After dispose the agent is gone: the same read must fall back to the
-  // PERSISTED log (the cold path a re-opened tab polls).
-  const eventsCold = await api.post(sidebarApi('sidechat.events'), { data: { childId } })
-  expect(eventsCold.ok(), `sidechat.events (cold): ${eventsCold.status()} ${await eventsCold.text()}`).toBe(true)
-  // A cold thread has no live inbox, so dequeue reports nothing removed
-  // instead of failing (the queue is a runtime object).
-  const dequeueCold = await api.post(sidebarApi('sidechat.dequeue'), { data: { childId, messageId: 'nope' } })
-  expect(dequeueCold.ok(), `sidechat.dequeue (cold): ${dequeueCold.status()} ${await dequeueCold.text()}`).toBe(true)
-  const dequeueColdBody = (await dequeueCold.json()) as { value?: { removed?: number } }
-  expect(dequeueColdBody.value, 'a cold dequeue removes nothing').toMatchObject({ accepted: true, removed: 0 })
+  const dispose = await api.post(sidebarApi('sidechat.dispose'), { data: { childId } })
+  expect(dispose.ok(), `sidechat.dispose: ${dispose.status()}`).toBe(true)
+  const coldList = await hostRpc<{ items: Array<{ sessionId: string }> }>(api, 'session.list', {})
+  expect(coldList.value.items.some(item => item.sessionId === childId)).toBe(true)
 
   // The editor chunk (client-editor.js) only loads when the plugin's files
   // window renders. The plugin took the built-in `files` kind over, so the

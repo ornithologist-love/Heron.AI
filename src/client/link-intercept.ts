@@ -5,8 +5,7 @@
  * serve, because the destination of a chat link is not the plugin's call:
  * since DSH 0.1.7 the host's `ui-chat` `openExternalLink` applies the user's
  * `linkOpening` setting and the host's own browser tab (a kind the Web
- * profile disables), and inside plugin-drawn markdown (sidechat
- * transcripts, editor previews, HTML previews, diff panes) the anchor's own
+ * profile disables), and inside plugin-drawn markdown (editor previews, HTML previews, diff panes) the anchor's own
  * default (`window.open`) applies.
  *
  * A Ctrl/Cmd/Shift/Alt-modified click always bypasses the takeover so the

@@ -25,7 +25,9 @@ it('dispatches both keyed slots and keeps the native body alive as DockTree move
     effect: (callback: () => void) => callback(),
     slots: {
       inject: (_: string, callback: () => void) => callback(),
-      register: (options: SidebarSlotRegisterOptions, component: typeof Owner) => { seat = options; Owner = component },
+      register: (options: SidebarSlotRegisterOptions, component: typeof Owner) => {
+        if (options.name === 'shell.overlay') { seat = options; Owner = component }
+      },
     },
   } as unknown as Context
   const mount = registerNativeTabSlots(ctx)

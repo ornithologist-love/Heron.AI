@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PaneId, SidebarRightTabInfo, TabId, UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { RenderOpts, SessionAreaProps, SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots, RenderOpts, SessionAreaProps, SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Context } from '../../context-types.ts'
 import { NATIVE_TAB_TYPE } from '../dock/layout-persistence.ts'
 import { stateLeafWithTab, type SidebarState, type SidebarTab } from '../state.ts'
 import type { SidebarRight } from './sidebar-right.ts'
 import type { SidebarRightTabs } from './sidebar-right-tabs.ts'
+import { SIDECHAT_CONVERSATION, SidechatConversation } from './SidechatConversation.tsx'
 import css from '../sidebar.module.css'
 
 const bodySeat = 'sidebar.right.pane.tab'
@@ -23,12 +24,14 @@ interface NativeSlotOwner {
   ): ReactNode
 }
 
+type WorkbenchSlotOwner = NativeSlotOwner & PropsRenderSlots<typeof SIDECHAT_CONVERSATION>
+
 export interface RetainedSession {
   ready: Promise<unknown>
   release(): void
 }
 
-const OwnerContext = createContext<NativeSlotOwner | undefined>(undefined)
+const OwnerContext = createContext<WorkbenchSlotOwner | undefined>(undefined)
 const SessionContext = createContext<{
   sessionId: SessionId
   right: SidebarRight
@@ -37,13 +40,13 @@ const SessionContext = createContext<{
   reference?: RetainedSession
 } | undefined>(undefined)
 
-/** Declare the two native seats in the host renderer, with its root and Session standard kits. */
-export function registerNativeTabSlots(ctx: Context) {
+/** Mount the workbench in the host renderer so its portals share the native slot and Session contexts. */
+export function registerNativeTabSlots(ctx: Context, ownsRightSidebar = true) {
   const mount = createSnapshotStore<{ host: HTMLElement; content: ReactNode } | undefined>(undefined)
   const tabInfo = (_standard: unknown, useTabInfo: UseSidebarRightTabInfo) => useTabInfo
   const hooks = { tabInfo }
 
-  function NativeSlotOwner({ renderSlot, SessionProvider }: NativeSlotOwner) {
+  function NativeSlotOwner({ renderSlot, SessionProvider }: WorkbenchSlotOwner) {
     const target = useSyncExternalStore(mount.subscribe, mount.getSnapshot)
     if (target === undefined) return null
     return createPortal(
@@ -58,11 +61,27 @@ export function registerNativeTabSlots(ctx: Context) {
     name: 'shell.overlay',
     id: 'better-sidebar.workbench',
     children: {
-      [bodySeat]: { kind: 'keyed', scope: 'session', inject: { hooks } },
-      [titleSeat]: { kind: 'keyed', scope: 'session', inline: true, inject: { hooks } },
+      [SIDECHAT_CONVERSATION]: { kind: 'single', scope: 'session' },
+      ...(ownsRightSidebar ? {
+        [bodySeat]: { kind: 'keyed', scope: 'session', inject: { hooks } },
+        [titleSeat]: { kind: 'keyed', scope: 'session', inline: true, inject: { hooks } },
+      } : {}),
     },
   }, NativeSlotOwner)), 'better-sidebar: native tab slots')
+  ctx.effect(() => ctx.slots.inject(SIDECHAT_CONVERSATION, () => ctx.slots.register({
+    name: SIDECHAT_CONVERSATION,
+  }, SidechatConversation)), 'better-sidebar: sidechat conversation')
   return mount
+}
+
+export function SidechatConversationHost({ reference }: { reference: RetainedSession }) {
+  const owner = useContext(OwnerContext)
+  if (owner === undefined) return null
+  return (
+    <owner.SessionProvider session={reference as unknown as SessionAreaProps['session']}>
+      {owner.renderSlot(SIDECHAT_CONVERSATION, {})}
+    </owner.SessionProvider>
+  )
 }
 
 export interface NativeTabServices {

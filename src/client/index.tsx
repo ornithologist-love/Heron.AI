@@ -9,12 +9,11 @@
  * mermaid libraries arrive as lazy chunks).
  */
 import { createElement } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
 import type { Context } from '../context-types.ts'
 import { closeEmptyPane, createSidebarStore } from './state.ts'
 import { createBetterSidebarService, matchUrlTarget } from './service.ts'
 import { createSidebarRightCompatibility } from './compat/index.ts'
-import { disposeSidechatSurfaces } from './sidechat-surface.ts'
+import { registerNativeTabSlots } from './compat/NativeTabSlotHost.tsx'
 import { revalidateChunksOnReactivate, setChunkModuleSystem } from './chunk-loader.ts'
 import { registerBuiltins } from './builtins/index.ts'
 import { Sidebar } from './Sidebar.tsx'
@@ -50,7 +49,7 @@ import './layout.css'
  *  (`ctx.get('remote').session`) against the inject list, and a missing
  *  entry throws `cannot get property "remote.session" without inject` —
  *  which, thrown from a render path, blanks the whole sidebar panel. */
-export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session', 'uiSession', 'layout', 'resources']
+export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session', 'uiSession', 'layout', 'resources', 'uiWorkspace', 'workspaces']
 
 /**
  * Error boundary over the sidebar tree (root scope): a render error in the
@@ -174,8 +173,8 @@ export function apply(ctx: Context): void {
   const service = createBetterSidebarService(sidebarStore, (sessionId, tabId) =>
     compatibility?.right.closeDockTab(sessionId, tabId) ?? false)
   const compatibility = createSidebarRightCompatibility(ctx, service, sidebarStore)
+  const workbenchMount = compatibility?.mount ?? registerNativeTabSlots(ctx, false)
   ctx.provide('betterSidebar', service)
-  ctx.effect(() => () => { disposeSidechatSurfaces(service) }, 'dsh-better-sidebar: sidechat surface adapters')
   ctx.effect(() => registerChatMarkdownMentions(ctx), 'dsh-better-sidebar: chat Markdown mentions')
   const diagnostics = createContextDiagnosticsHost(ctx)
   // The panel expand/collapse buttons (one per side) in DSH's session header.
@@ -229,7 +228,6 @@ export function apply(ctx: Context): void {
       // settings update already adopted.
       let syncGeneration = 0
       let appliedGeneration = 0
-      let root: Root | undefined
       let host: HTMLDivElement | undefined
       let offCloseShortcut: (() => void) | undefined
       let mounted = false
@@ -246,9 +244,7 @@ export function apply(ctx: Context): void {
           cancelAnimationFrame(hostCheckFrame)
           hostCheckFrame = null
         }
-        compatibility?.mount.set(undefined)
-        root?.unmount()
-        root = undefined
+        workbenchMount.set(undefined)
         host?.remove()
         host = undefined
       }
@@ -337,11 +333,7 @@ export function apply(ctx: Context): void {
               createElement(Sidebar, { ctx, store: sidebarStore, nativeTabs: compatibility }),
             ),
           )
-          if (compatibility !== undefined) compatibility.mount.set({ host, content })
-          else {
-            root = createRoot(host)
-            root.render(content)
-          }
+          workbenchMount.set({ host, content })
           mounted = true
           const closeShortcut = installWorkbenchCloseShortcut(host, service,
             paneId => { sidebarStore.reduce(state => closeEmptyPane(state, paneId)) })
@@ -419,7 +411,7 @@ export function apply(ctx: Context): void {
           // the Web profile leaves disabled — so `preventDefault`ing an
           // unclaimed link would swallow it (the host's `MarkdownAnchor`
           // does not re-check `defaultPrevented`, and plugin-drawn markdown
-          // — sidechat transcripts, editor previews, HTML previews, diff
+          // — editor previews, HTML previews, diff
           // panes — would lose the click entirely). Host-rendered chat prose
           // therefore goes back to the host's `openExternalLink`, and
           // plugin-drawn markdown to the anchor's own `window.open`.

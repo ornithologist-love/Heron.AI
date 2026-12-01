@@ -5,6 +5,7 @@
  * `TabPortalSlot` for zero-unmount cross-pane / cross-panel persistence).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import clsx from 'clsx'
 import type { DockPaneNode, DropZone, SidebarTab } from '../state.ts'
 import { TAB_DRAG_TYPE, TabBar, type NewTabOption, parseDrag, type TabDragPayload } from '../TabBar.tsx'
@@ -48,19 +49,24 @@ export function PaneEmptyCards(props: {
   const { newTabOptions, onNewTab } = props
   return (
     <div className={css.paneEmptyCards}>
-      {newTabOptions.map(option => (
-        <button
-          key={option.id}
-          type="button"
-          className={css.paneCard}
-          disabled={option.disabled === true}
-          title={option.label}
-          onClick={() => { onNewTab(option.id) }}
-        >
-          {option.icon ?? null}
-          <span>{option.label}</span>
-        </button>
-      ))}
+      {newTabOptions.map(option => {
+        const card = (
+          <button
+            type="button"
+            className={css.paneCard}
+            disabled={option.disabled === true}
+            onClick={() => { onNewTab(option.id) }}
+          >
+            {option.icon ?? null}
+            <span>{option.label}</span>
+          </button>
+        )
+        return (
+          <Tooltip key={option.id} label={option.description ?? option.label} side="bottom" delayMs={350}>
+            {card}
+          </Tooltip>
+        )
+      })}
     </div>
   )
 }

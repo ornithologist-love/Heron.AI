@@ -70,6 +70,7 @@ export function buildNewTabOptions(state: SidebarState, ctx: Context, scope: Ses
     .map(d => ({
       id: d.id,
       label: typeof d.title === 'function' ? d.title() : d.title,
+      ...(d.description === undefined ? {} : { description: typeof d.description === 'function' ? d.description() : d.description }),
       disabled: !(d.available?.(ctx, scope, state) ?? true),
       // 14 matches the compact + menu's icon slot (compactList .itemIcon).
       icon: typeof d.icon === 'function' ? d.icon(14) : d.icon,
