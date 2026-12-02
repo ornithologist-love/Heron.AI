@@ -128,7 +128,7 @@ export function hostOptions(config = {}, base = process.cwd()) {
     localRoot: absolute(config.localRoot) ?? stateDir,
     skillsDir: absolute(config.skillsDir) ?? path.join(stateDir, 'content', 'skills'),
     templatesDir: absolute(config.templatesDir) ?? path.join(stateDir, 'content', 'templates'),
-    providerCatalogUrl: config.providerCatalogUrl ?? providerCatalogUrl(config.serverUrl ?? DEFAULT_SERVER_URL),
+    providerCatalogUrl: config.providerCatalogUrl ?? productProfile.providerCatalogUrl ?? providerCatalogUrl(config.serverUrl ?? DEFAULT_SERVER_URL),
     identityFile: absolute(config.identityFile),
     preferPublicDefault: config.preferPublicDefault,
     mcpConfigFile: absolute(config.mcpConfigFile),

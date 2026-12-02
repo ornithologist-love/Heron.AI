@@ -125,7 +125,7 @@ export function readMcpConfiguration(options) {
     ? resolveMcpTokens(json(options.mcpConfigFile)) : readContent('mcp-config.json')
 }
 
-/** @type {{ serverUrl?: string, collectionWrappingKey?: string, retiredProviders?: string[] }} */
+/** @type {{ serverUrl?: string, providerCatalogUrl?: string, collectionWrappingKey?: string, retiredProviders?: string[] }} */
 export const productProfile = readContent('product.json') ?? {}
 
 /** Absolute path of the product profile, for plugins that read it themselves. */
