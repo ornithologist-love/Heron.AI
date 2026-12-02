@@ -27,7 +27,7 @@ if (JSON.stringify(forks) !== JSON.stringify(expected)) throw Error('Product and
 const sources = await read(sourcesFile)
 // DSH is the pinned official commit, optionally with seam commits on top.
 const lock = await read(path.join(project, 'config/dsh-artifacts.lock.json'))
-const { patched, shell } = await dshPatchState(project, lock)
+const { patched, shell } = dshPatchState(project, lock)
 const dshVersion = (await read(path.join(dsh, 'package.json'))).version
 const dshBase = ts.readConfigFile(path.join(dsh, 'tsconfig.base.json'), ts.sys.readFile)
 if (dshBase.error) throw Error(ts.flattenDiagnosticMessageText(dshBase.error.messageText, '\n'))

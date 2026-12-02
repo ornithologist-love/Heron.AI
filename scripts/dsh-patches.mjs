@@ -1,6 +1,6 @@
 // Seam patches: commits on top of the pinned official DSH commit. Packages they
 // touch are compiled from source; every other package keeps its official artifact.
-import fs from 'node:fs/promises'
+import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
@@ -15,8 +15,8 @@ const git = (directory, args) => execFileSync('git', ['-C', directory, ...args],
  * @returns the official commit, HEAD, the lock entries of patched packages, and the
  *   apps/web entry when the Web shell must be rebuilt from source.
  */
-export async function dshPatchState(root, lock) {
-  const source = JSON.parse(await fs.readFile(path.join(root, 'config/upstreams.json'), 'utf8')).sources.dsh
+export function dshPatchState(root, lock) {
+  const source = JSON.parse(fs.readFileSync(path.join(root, 'config/upstreams.json'), 'utf8')).sources.dsh
   const repository = path.resolve(root, source.directory)
   const head = git(repository, ['rev-parse', 'HEAD'])
   const official = source.upstreamCommit
@@ -40,7 +40,7 @@ export async function dshPatchState(root, lock) {
   // A package that imports another package's generated Remote face bundles a copy
   // of it, so it is rebuilt whenever the package owning that face is patched.
   for (const entry of [...patched.values()]) {
-    const manifest = JSON.parse(await fs.readFile(path.join(repository, entry.directory, 'package.json'), 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(path.join(repository, entry.directory, 'package.json'), 'utf8'))
     if (manifest.exports?.['./remote'] === undefined) continue
     let importers = ''
     try { importers = git(repository, ['grep', '-l', '-E', `^import [A-Za-z_$][A-Za-z0-9_$]* from '${manifest.name}/remote'`, '--', 'packages', 'apps']) }
@@ -56,8 +56,8 @@ export async function dshPatchState(root, lock) {
   const shell = lock.packages.find(item => item.directory === 'apps/web')
   let rebuildShell = patched.delete('apps/web')
   for (const entry of patched.values()) {
-    const config = await fs.readFile(path.join(repository, entry.directory, 'tsdown.config.ts'), 'utf8')
-      .catch(error => { if (error.code === 'ENOENT') return ''; throw error })
+    const file = path.join(repository, entry.directory, 'tsdown.config.ts')
+    const config = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
     if (config.includes('staticLinked(')) rebuildShell = true
   }
   for (const entry of patched.values()) {

@@ -99,7 +99,7 @@ export async function prepareDshArtifacts(root = project) {
   if (lock.schemaVersion !== 1 || lock.source.commit !== source.commit || lock.source.version !== source.version)
     throw Error('Official DSH artifact lock is stale; run npm run dsh:lock for the adopted source version')
   // Seam-patched packages are compiled from source by scripts/dsh-build.
-  const { patched, shell } = await dshPatchState(root, lock)
+  const { patched, shell } = dshPatchState(root, lock)
   const skipped = new Set([...patched, ...shell ? [shell] : []].map(entry => entry.directory))
   const tracked = new Set(git(source.repository, ['ls-files']).split(/\r?\n/))
   const cache = path.join(root, '.cache/dsh-artifacts')

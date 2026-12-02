@@ -5,12 +5,16 @@ import { createHash } from 'node:crypto'
 import { sourceInputs } from './build-receipt.mjs'
 import { pluginBundleInputs, bundleFileIncluded } from './plugin-bundles.mjs'
 import { readMcpBuildInputs } from './mcp-build-inputs.mjs'
+import { dshPatchState } from './dsh-patches.mjs'
 
 export function payloadInputs(root) {
   const files = sourceInputs(root, ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs', '.npmrc', 'node-runtime.json',
     'config', 'scripts', 'packages/common', 'packages/agent-plugins'])
   const dsh = path.join(root, 'packages/dsh')
-  const repositories = new Map([[dsh, ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'apps/web']]])
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'config/dsh-artifacts.lock.json'), 'utf8'))
+  const { patched } = dshPatchState(root, lock)
+  const repositories = new Map([[dsh, ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'apps/web',
+    ...patched.map(entry => entry.directory)]]])
   const forks = JSON.parse(fs.readFileSync(path.join(root, 'scripts/dsh-build/forks.json'), 'utf8'))
   for (const fork of forks) {
     if (fork.owner === 'heron-ai') continue
