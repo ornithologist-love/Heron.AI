@@ -594,7 +594,7 @@ interface FileViewerProps {
 }
 ```
 
-> **页头查找（#1214）**：当 viewer 以 `toolbar: 'host'` 运行（本插件的合并式编辑器页头），查找按钮由宿主页头渲染，而命令来自 viewer 注册的 `EditorToolbarControls.search`。**不注册 `search` 就没有查找按钮**，第三方 viewer 无需改动。内置文本编辑器的 `search()` 与自带工具条的查找按钮同一套逻辑：markdown / html / jsonl 在预览态会先切到编辑，再打开 CodeMirror 的查找面板（含替换行）；纯代码文件直接打开。
+> **页头查找（#1214）**：当 viewer 以 `toolbar: 'host'` 运行（本插件的合并式编辑器页头），查找按钮由宿主页头渲染，而命令来自 viewer 注册的 `EditorToolbarControls.search`。**不注册 `search` 就没有查找按钮**，第三方 viewer 无需改动。内置文本编辑器的 `search()` 与自带工具条的查找按钮同一套逻辑：Markdown 的渲染和原文模式共用同一个 CodeMirror，直接打开查找面板（含替换行）。HTML / JSONL 先从预览切到编辑。
 >
 > **超大文件（v0.26.0 起，`truncated` 已被取代）**：文件超过编辑上限（5 MiB，见 `src/editor-limits.ts` 的 `MAX_EDITABLE_BYTES`），**或文件头 64 K 字符内出现单行 ≥ 20,000 字符**（#1165：压缩成单行的 HTML/JS 远低于字节上限，却会让 CodeMirror 的单行虚拟化在首帧卡死）时，`fs.read` 不再回一份被截断的文档，而是 `{ kind: 'too-large', size, mtimeMs, head, reason }` —— **不带 `content`**；`reason` 为 `'size'` 或 `'line'`，让 UI 能说清是哪个上限。宿主把这个结果交给命中的 viewer 时，`content` 缺席、`largeFile: { size, reason? }` 到位（见 `planFsReadOutcome`）。内置的文本 viewer 据此渲染只读分页预览（`LargeFileView`），并提供下载出口；**你的 viewer 必须容忍 `content === undefined`**：要么自己处理 `largeFile`（分页预览 / 提示），要么把状态回给 `onToolbarState` 让宿主收起保存按钮。旧的 `truncated` 布尔字段与 `EditorToolbarState.truncated` 都已删除——「拿到半份文档但看起来能编辑」这个状态本身没有了，这正是它被删掉的原因（#732：保存半份文档会毁掉文件尾部）。
 >
@@ -623,7 +623,7 @@ interface FileViewerProps {
 
 > **head 字节从哪来**：第一次匹配（纯扩展名）没有 head。`fsRead` 策略读取后若文件为二进制，host 的 `fs.read` 响应会带 `head` 字段（base64，前 4KB，`src/index.ts` 的 `READ_HEAD_LIMIT`），编辑器会用它对 `detect` viewer **重匹配一次**——所以 detect 型 viewer 的实际触发场景是"扩展名匹配落空/二进制文件"。文本文件的 detect 嗅探不在内置流程内（用 `exts` 或 `custom` 策略替代）。
 
-> **内置 viewer**（不可重复注册，全部 5 个）：markdown(0, fsRead；内嵌 HTML 支持：DOMPurify 白名单消毒、`<details>` 跨段嵌套、本地媒体走页面 base（markdown 语法的图片经 `pathImages` 解析：浏览器用页面 base 的 `/sidebar/file`，桌面壳用 `dsh-app://app/api/file`；`data:image/*` 同样经该词表放行，`data:text/html` 等仍拒绝；`file://` 会还原成绝对本地路径后走同一媒体路由（Windows 盘符 / UNC / 百分号编码均支持）；内嵌 HTML 的 `<img src>` 直接重写为页面 base 的 `/sidebar/file`）；≥3 标题时浮动目录大纲。实现 `markdown-html.ts` / `MarkdownHtml.tsx` / `md-toc.tsx`，[设计文档](plans/2026-08-24-markdown-html-toc-design.md)；桌面壳媒体基址的修复见 [2026-10-23 记录](plans/2026-10-23-desktop-markdown-media-base.md)) / html(0, fsRead, 沙箱 iframe 预览 + `htmlViewerNoSandbox` / `htmlViewerDefaultUnsafe` 两个宿主没有的逃生门；桌面壳沙箱下由顶层帧取回文档与同源资源、内联成自包含 Blob 后交给 sandboxed iframe，仍不含 `allow-same-origin`) / jsonl(0, fsRead, 一条记录一行的预览 + 编辑器模式) / media(0, **mediaUrl**, `.mp4/.webm/.mov/.mp3/…` 用裸 `<video>` / `<audio>` 直接吃 `/sidebar/file` 的 206 + `content-range`：可拖动时间轴、`preload="metadata"` 不预下全片，解码失败或地址缺失时保留「下载」链接；实现 `src/client/builtins/media-preview.tsx`) / code(-100, catch-all, fsRead, **可编辑** CodeMirror + 保存 + 未提交变更提示（行号着色 / 左侧细色条 / hover blame，一个 `editorGitGutter` 开关，[设计文档](plans/2026-10-05-editor-git-gutter.md)）)。
+> **内置 viewer**（不可重复注册，全部 5 个）：markdown(0, fsRead；默认可直接编辑渲染内容，切换「原文」保留草稿和撤销历史。表格、图片、公式、代码、Mermaid 与经消毒的 HTML 在编辑区内渲染。超限文件继续走分页查看器。) / html(0, fsRead, 沙箱 iframe 预览 + `htmlViewerNoSandbox` / `htmlViewerDefaultUnsafe` 两个宿主没有的逃生门；桌面壳沙箱下由顶层帧取回文档与同源资源、内联成自包含 Blob 后交给 sandboxed iframe，仍不含 `allow-same-origin`) / jsonl(0, fsRead, 一条记录一行的预览 + 编辑器模式) / media(0, **mediaUrl**, `.mp4/.webm/.mov/.mp3/…` 用裸 `<video>` / `<audio>` 直接吃 `/sidebar/file` 的 206 + `content-range`：可拖动时间轴、`preload="metadata"` 不预下全片，解码失败或地址缺失时保留「下载」链接；实现 `src/client/builtins/media-preview.tsx`) / code(-100, catch-all, fsRead, **可编辑** CodeMirror + 保存 + 未提交变更提示（行号着色 / 左侧细色条 / hover blame，一个 `editorGitGutter` 开关，[设计文档](plans/2026-10-05-editor-git-gutter.md)）)。
 > code 是兜底 viewer：任何其他 viewer 未认领的文件都会落到 code（CodeMirror 文本编辑）；二进制文件经 head 重匹配找不到 sniffer，落到编辑器的下载面板。外部 viewer 注册同扩展名 + 更高 priority 即可覆盖内置的那几个。
 >
 > ⚠️ **让给宿主的格式（重要，影响你的 viewer 能不能被调用）**：DSH 0.1.7 的 `ui-sidebar-documentpreview` 自带 code / excel(xlsx,xls,csv,tsv) / office（宿主侧转 PDF）/ pdf / image / html / markdown / text 预览，并带缩放与**按目录自动刷新**——本插件原有的 image / pdf / binary-download 三个 viewer 描述符因此删除。插件面板里的 `editor` 现在对一切扩展名都走 `matchFileViewer`（以下为历史说明，原生承载面已移除）：原生承载面时代，插件的 `editor` 类型在 `canOpen` 里对下列扩展名一律返回 false，把地址让给内置 `text` 档：
@@ -872,7 +872,7 @@ interface BetterSidebarService {
   /** 更新一个已打开 tab 的显示字段（title/path/meta）；tab 不存在时 no-op。
    *  **改 path 等于一次新的打开**：引用带的行号（#826）是那次导航的瞬态状态，
    *  会随之清掉——原地切换文件 / 重命名若留着它，下一个文件会跳到上一个文件
-   *  的行号（markdown 还会被拉进编辑态）。
+   *  的行号（Markdown 切到原文模式）。
    *  文件树的重命名 / 删除调解直接遍历 store（所有已缓存会话的所有面板），
    *  跟着改址 / 按既有的未保存确认关闭，消费插件不需要改任何代码。
    *  **指到不在屏的会话时写进它自己的布局**（v0.26.0+）：这类写入走定向通道
@@ -900,7 +900,7 @@ interface BetterSidebarService {
    *  `options`（v0.30.0+）：`{ line?, lineEnd? }` —— 打开后定位到该行；给了
    *  `lineEnd` 时内置编辑器会把**整段**闪一下（划选引用 chip 的回跳用它标出
    *  「引的是哪几行」）。行号语义与聊天链接一致：只取起始行、列号丢弃，
-   *  markdown / html 先切到编辑态，`line` 是瞬态（不进持久化白名单）。
+   *  Markdown 切到原文，HTML 切到编辑态，`line` 是瞬态（不进持久化白名单）。
    *  `lineEnd` 走 `src/client/line-target.ts` 的一次性旁路（key = path + line，
    *  被 viewer 取走即删），**不进**宿主的 `navigation.params`——那张表只声明了
    *  `line`，塞额外键属于未声明契约。 */
@@ -1061,7 +1061,7 @@ ctx.effect(() =>
 
 ### 7.2 划选「添加到对话」的引用 chip（v0.30.0+）
 
-在内置编辑器（`code` / `markdown` / `jsonl` 的 CodeMirror 面，以及 markdown 预览）里划选一段文字，弹窗「添加到对话」会往主会话 composer 落一枚 chip。此处记录它用到的契约与降级，第三方插件若想复刻同一套交互可以照抄。
+在内置编辑器（`code` / `markdown` / `jsonl` 的 CodeMirror 面）里划选一段文字，弹窗「添加到对话」会往主会话 composer 落一枚 chip。此处记录它用到的契约与降级，第三方插件若想复刻同一套交互可以照抄。
 
 **宿主服务与 chip 身份**
 
@@ -1541,7 +1541,7 @@ better-sidebar 的内置 tab 和 viewer 就是参考实现（"吃狗粮"），�
 - **`src/client/api.ts`**：`/sidebar` API 的封装（复制其 fetch 模式到你的插件）
 - **`src/client/plugins-tabs.ts`** / **`plugins-viewers.ts`**：推荐插件目录（「添加插件」弹窗数据源；加一条数据即上架，`tests/plugin-list.spec.ts` 守护）
 - **`src/client/FileTree.tsx`** / **`TreePanel.tsx`** / **`src/fs-search.ts`** / **`src/search-engines.ts`**：文件树 / 树面板 / host 文件搜索（`fs.search`）。查询分三态（#879）：**普通名字**走引擎链——优先探测本机 fd / rg（DSH 自带 ripgrep 优先），缺失或运行失败回退 JS 遍历，两条路径共用同一份 `exclude` 探针（引擎侧是输出后置过滤：匹配条目不出现、被排除目录不下钻）；**带分隔符的相对片段**（如 `records/exp1`，名字永不包含分隔符）由 JS 遍历按根相对路径匹配、不进引擎；**指名单一目标的查询**（绝对路径、`~/…`、`./x`、`../x`）经 `resolveTarget`（与 fs.read 同一解析原语：`~` 展开、会话 cwd 拼接、win32 WSL/dsh-remote 命名空间改写、词法 resolve）stat 直取，命中返回解析后的绝对路径、目标缺失立即空结果（不烧遍历预算，exclude 不作用于显式路径意图）。`dirs` 让目录命中行导航文件树而不是当文件打开；调试插桩 `DSH_SEARCH_DEBUG=1` 写 `$DSH_HOME/search-debug.log`，缺省 `~/.dsh`。host 的 `listDirectory` 给目录行标记 `compact`（仅一个非 symlink 有效子项；POSIX 隐藏与 `explorerExclude` 排除条目不计入），client 的 `file-tree-compact.ts` 把单目录链折叠成 `a/b/c` 面包屑行并整链展开/折叠；`explorerExclude`（VS Code `files.exclude` 风格 glob 子集，见 `exclude-patterns.ts`；editor 卡片的声明式 patterns 行可编辑）把匹配条目从树与搜索中彻底移除，两个界面共用同一 host 侧编译好的 matcher；host 侧目录缓存按「路径 + 行额 + 模式集身份」分键，改排除列表即换键。测试：`tests/fs-tree-compact.spec.ts` / `file-tree-compact.spec.ts` / `fs-tree-exclude.spec.ts` / `exclude-patterns.spec.ts` / `fs-search.spec.ts` / `search-engines.spec.ts`
-- **`src/client/markdown-html.ts`** / **`MarkdownHtml.tsx`** / **`md-toc.tsx`**：markdown 内嵌 HTML 管线与目录大纲（注意 `md-toc.tsx` 头注释的「子组件读父 ref 为 null」时序陷阱）
+- **`src/client/markdown-render-as-edit.ts`**：Markdown 文件编辑区的即时渲染。内嵌 HTML 区块沿用 `markdown-html.ts` 和 `MarkdownHtml.tsx` 的消毒管线。
 - **`src/agent-opens.ts`** / **`/sidebar/ws/agent-opens`**：模型主动打开（`sidebar_open` 工具 + `agentOpenTools` 设置，默认关闭）；文件夹窗口 = `meta.dir: true` 的 editor tab（[设计文档](plans/2026-08-23-agent-open-tools-design.md)）。文件夹窗口的 `path` 必须是**平台原生绝对路径**（`resolveNativeSidebarPath`）：`FileTree` 按请求的根路径缓存层级，host 返回的是 `path.resolve` 后的绝对路径，相对路径或混合斜杠会让树永远停在「加载中」
 - **`tests/service.spec.ts`** / **`tests/builtins.spec.ts`**：注册表生命周期 / 匹配算法 / dedupe / createTab / 启用态 gating；内置清单断言（6 tab + 3 viewer + 声明式元数据，并显式断言 image / pdf / binary-download **不在**内置清单里、但作为公开契约仍可被第三方注册）
 - **`src/fs-watch.ts`** / **`src/client/use-dir-watch.ts`**：文件树实时刷新（按展开目录 watch，150ms 去抖、每连接 64 个句柄上限；`tests/fs-watch.spec.ts` 守护）

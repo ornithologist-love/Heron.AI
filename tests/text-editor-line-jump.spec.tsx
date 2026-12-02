@@ -7,11 +7,8 @@
  * on line 1. The record's side is pinned in `tests/native-tab-line.spec.ts`;
  * this file pins the last hop, into CodeMirror.
  *
- * The SCROLL write is deliberately not asserted: it rides two nested
- * `requestAnimationFrame`s after a `lineBlockAt` measure, and jsdom lays
- * nothing out (every block measures 0). What is asserted is the SELECTION the
- * reveal dispatches — the same anchor the scroll positions, and unlike a
- * scrollTop it is observable without layout.
+ * The selection is observable in jsdom. The scroll regression supplies a
+ * fake line position because jsdom does not lay out the editor.
  */
 // @vitest-environment jsdom
 import './browser-globals.ts'
@@ -34,6 +31,7 @@ const CTX = {} as Context
 /** Four lines plus the empty one the trailing newline opens; the from-offset
  *  of line N is 4 × (N − 1), and the LAST line starts at 16. */
 const CONTENT = 'aaa\nbbb\nccc\nddd\n'
+const MARKDOWN_CONTENT = 'aaa\nbbb\nccc\n# Heading\n'
 
 const base = (overrides: Partial<FileViewerProps> = {}): FileViewerProps => ({
   ctx: CTX,
@@ -111,18 +109,17 @@ const render = (overrides: Partial<FileViewerProps> = {}): HTMLDivElement => {
     expect(anchors).toEqual([])
   })
 
-  it('flips a markdown file out of preview, where the line is reachable', () => {
-    // Preview renders no source lines to put a cursor on, and its own
-    // mount-time scroll restore would fight the jump — the reference asked for
-    // source, so the file opens in the editor.
-    const el = render({ viewerId: 'markdown', path: '/workspace/readme.md', line: 2 })
+  it('switches a Markdown file to source when a reference names a line', () => {
+    const el = render({ viewerId: 'markdown', path: '/workspace/readme.md', content: MARKDOWN_CONTENT, line: 2 })
     expect(anchors).toContain(4)
-    expect(el.querySelector('[class*="editorCmHidden"]')).toBeNull()
+    expect(el.querySelector('.cm-content')?.textContent).toContain('# Heading')
+    expect(el.querySelector('.cm-line.md-h1')).toBeNull()
   })
 
-  it('leaves a markdown file in preview when the reference named no line', () => {
-    const el = render({ viewerId: 'markdown', path: '/workspace/readme.md' })
-    expect(el.querySelector('[class*="editorCmHidden"]')).not.toBeNull()
+  it('renders an ordinary Markdown open in the editable surface', () => {
+    const el = render({ viewerId: 'markdown', path: '/workspace/readme.md', content: MARKDOWN_CONTENT })
+    expect(el.querySelector('.cm-content[contenteditable="true"]')).not.toBeNull()
+    expect(el.querySelector('.cm-line.md-h1')?.textContent).toBe('Heading')
   })
 
   it('lands once, not on every re-delivery of the same navigation', () => {
@@ -166,28 +163,27 @@ const render = (overrides: Partial<FileViewerProps> = {}): HTMLDivElement => {
     expect(focus).not.toHaveBeenCalled()
   })
 
-  it('focuses after a markdown file is flipped out of preview (the editor is display:none until then)', () => {
+  it('focuses the Markdown source when a link names a line', () => {
     render({ viewerId: 'markdown', path: '/workspace/readme.md', line: 2 })
     expect(focus).toHaveBeenCalled()
   })
 
-  it('a line reference beats the preview reading position it was scrolled to', () => {
-    // The flip's "enter edit where the reader was" effect is declared AFTER the
-    // landing and re-dispatches the preview-derived position, so a reader who
-    // had scrolled the preview first got their jump silently undone (the
-    // scroller was restored to where they came from).
+  it('lands and scrolls in the same editor after the rendered document scrolls', async () => {
     const el = render({ viewerId: 'markdown', path: '/workspace/readme.md' })
-    const preview = el.querySelector('[data-dsh-md-surface]')!
-    Object.defineProperty(preview, 'scrollHeight', { configurable: true, value: 1000 })
-    Object.defineProperty(preview, 'clientHeight', { configurable: true, value: 100 })
-    Object.defineProperty(preview, 'scrollTop', { configurable: true, value: 810, writable: true })
-    // 90% down the preview: the proportional fallback alone would land on the
-    // LAST line (offset 14) — a different place from line 3 (offset 8).
-    act(() => { preview.dispatchEvent(new Event('scroll')) })
+    const editor = el.querySelector<HTMLElement>('.cm-editor')!
+    const view = EditorView.findFromDOM(editor)!
+    const scroller = view.scrollDOM
+    const measuredLine = Object.create(view.lineBlockAt(8)) as ReturnType<EditorView['lineBlockAt']>
+    Object.defineProperty(measuredLine, 'top', { value: 320 })
+    vi.spyOn(view, 'lineBlockAt').mockReturnValue(measuredLine)
+    scroller.scrollTop = 810
+    act(() => { scroller.dispatchEvent(new Event('scroll')) })
 
     act(() => {
       root!.render(createElement(TextEditor, base({ viewerId: 'markdown', path: '/workspace/readme.md', line: 3 })))
     })
+    expect(el.querySelector('.cm-editor')).toBe(editor)
     expect(anchors.at(-1)).toBe(8)
+    await vi.waitFor(() => { expect(scroller.scrollTop).toBe(312) })
   })
 })

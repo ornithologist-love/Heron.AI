@@ -396,6 +396,8 @@ export interface EditorToolbarState {
   /** Whether the preview/edit mode toggle applies (markdown / html / jsonl). */
   modes: boolean
   mode: 'preview' | 'edit'
+  /** Rendered and source modes share one editable Markdown surface. */
+  liveMarkdown?: boolean
   dirty: boolean
   /** Whether saving applies (an editable document was loaded). */
   editable: boolean

@@ -5,9 +5,12 @@
  * from the same registry.
  */
 import { createElement, memo } from 'react'
+import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '../../context-types.ts'
 import type { SidebarState, SidebarStore, SidebarTab } from '../state.ts'
 import type { SessionScope } from '../api.ts'
+import { t } from '../locales.ts'
 import { useSessionScope } from '../session-scope.ts'
 import { OrphanedTab } from '../OrphanedTab.tsx'
 import { RenderBoundary } from '../RenderBoundary.tsx'
@@ -61,11 +64,13 @@ export const TabContent = memo(function TabContent(props: TabContentProps) {
  * a disabled row instead of hiding the option.
  * Tabs the user disabled in the side card settings are filtered out
  * entirely — re-enabling them is the settings page's job. */
-export function buildNewTabOptions(state: SidebarState, ctx: Context, scope: SessionScope): NewTabOption[] {
+export function buildNewTabOptions(
+  state: SidebarState, ctx: Context, scope: SessionScope, browserTab?: SidebarRightTabDefinition,
+): NewTabOption[] {
   const service = ctx.get('betterSidebar')
   if (service === undefined) return []
-  return service.getTabs()
-    .filter(d => !d.hidden && service.isTabEnabled(d.id))
+  const options: NewTabOption[] = service.getTabs()
+    .filter(d => !d.hidden && d.id !== browserTabOptionId && service.isTabEnabled(d.id))
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
     .map(d => ({
       id: d.id,
@@ -75,4 +80,17 @@ export function buildNewTabOptions(state: SidebarState, ctx: Context, scope: Ses
       // 14 matches the compact + menu's icon slot (compactList .itemIcon).
       icon: typeof d.icon === 'function' ? d.icon(14) : d.icon,
     }))
+  if (browserTab !== undefined) {
+    const guide = browserTab.guide?.[0]
+    options.push({
+      id: browserTabOptionId,
+      label: browserTab.title('sidebar://browser'),
+      description: guide?.description?.() ?? t('guideDescBrowser'),
+      disabled: false,
+      icon: createElement(IconGlobeOutlineRegular, { size: 14 }),
+    })
+  }
+  return options
 }
+
+export const browserTabOptionId = 'native:browser'

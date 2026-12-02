@@ -27,7 +27,7 @@ import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { renderRoot, setupReactAct } from './test-utils.ts'
 import { COMMIT_DRAFT_CAP, withCommitDraft } from '../src/client/changes/GitLens.tsx'
-import { PREVIEW_SCROLL_CAP, previewScrollOf, rememberPreviewScroll } from '../src/client/TextEditor.tsx'
+import { EDITOR_SCROLL_CAP, editScrollOf, rememberEditScroll } from '../src/client/TextEditor.tsx'
 import { useFileOpStream, type FileOpStreamState } from '../src/client/ops-stream.ts'
 import {
   rememberMarkdownAnchor,
@@ -77,39 +77,39 @@ function StreamProbe(props: { sessionId: string; enabled: boolean }) {
   return null
 }
 
-describe('TextEditor preview scroll memory', () => {
+describe('TextEditor scroll memory', () => {
   it('remembers a position per document and forgets the least recent past the cap', () => {
     const scope = { sessionId: 'scroll-spec' }
-    rememberPreviewScroll(scope, '/w/a.md', 120)
-    rememberPreviewScroll(scope, '/w/b.md', 240)
-    expect(previewScrollOf(scope, '/w/a.md')).toBe(120)
-    expect(previewScrollOf(scope, '/w/b.md')).toBe(240)
-    // A document never previewed opens at the top.
-    expect(previewScrollOf(scope, '/w/never.md')).toBe(0)
+    rememberEditScroll(scope, '/w/a.md', 120)
+    rememberEditScroll(scope, '/w/b.md', 240)
+    expect(editScrollOf(scope, '/w/a.md')).toBe(120)
+    expect(editScrollOf(scope, '/w/b.md')).toBe(240)
+    // A document never opened opens at the top.
+    expect(editScrollOf(scope, '/w/never.md')).toBe(0)
 
     // One entry per document is fine; the (cap + 1)-th write is not — the two
     // documents above are the least recently written, so they go first.
-    for (let index = 0; index < PREVIEW_SCROLL_CAP; index++) {
-      rememberPreviewScroll(scope, `/w/f${index}.md`, index + 1)
+    for (let index = 0; index < EDITOR_SCROLL_CAP; index++) {
+      rememberEditScroll(scope, `/w/f${index}.md`, index + 1)
     }
-    expect(previewScrollOf(scope, '/w/a.md')).toBe(0)
-    expect(previewScrollOf(scope, '/w/b.md')).toBe(0)
-    expect(previewScrollOf(scope, `/w/f${PREVIEW_SCROLL_CAP - 1}.md`)).toBe(PREVIEW_SCROLL_CAP)
+    expect(editScrollOf(scope, '/w/a.md')).toBe(0)
+    expect(editScrollOf(scope, '/w/b.md')).toBe(0)
+    expect(editScrollOf(scope, `/w/f${EDITOR_SCROLL_CAP - 1}.md`)).toBe(EDITOR_SCROLL_CAP)
 
     // Re-scrolling a document moves it to the back of the eviction order, so
     // the NEXT new document evicts the one behind it instead.
-    rememberPreviewScroll(scope, '/w/f0.md', 111)
-    rememberPreviewScroll(scope, '/w/fresh.md', 999)
-    expect(previewScrollOf(scope, '/w/f0.md')).toBe(111)
-    expect(previewScrollOf(scope, '/w/f1.md')).toBe(0)
-    expect(previewScrollOf(scope, '/w/fresh.md')).toBe(999)
+    rememberEditScroll(scope, '/w/f0.md', 111)
+    rememberEditScroll(scope, '/w/fresh.md', 999)
+    expect(editScrollOf(scope, '/w/f0.md')).toBe(111)
+    expect(editScrollOf(scope, '/w/f1.md')).toBe(0)
+    expect(editScrollOf(scope, '/w/fresh.md')).toBe(999)
   })
 
   it('keys a position by session as well as by path', () => {
-    rememberPreviewScroll({ sessionId: 'scroll-a' }, '/w/same.md', 10)
-    rememberPreviewScroll({ sessionId: 'scroll-b' }, '/w/same.md', 20)
-    expect(previewScrollOf({ sessionId: 'scroll-a' }, '/w/same.md')).toBe(10)
-    expect(previewScrollOf({ sessionId: 'scroll-b' }, '/w/same.md')).toBe(20)
+    rememberEditScroll({ sessionId: 'scroll-a' }, '/w/same.md', 10)
+    rememberEditScroll({ sessionId: 'scroll-b' }, '/w/same.md', 20)
+    expect(editScrollOf({ sessionId: 'scroll-a' }, '/w/same.md')).toBe(10)
+    expect(editScrollOf({ sessionId: 'scroll-b' }, '/w/same.md')).toBe(20)
   })
 })
 

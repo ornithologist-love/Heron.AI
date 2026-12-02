@@ -679,11 +679,11 @@ export function EditorHost(props: {
   const prevSaveState = useRef<EditorToolbarState['saveState'] | undefined>(undefined)
   useEffect(() => {
     const current = toolbar?.saveState
-    if (prevSaveState.current !== 'saved' && current === 'saved' && toolbar?.mode === 'preview') {
+    if (prevSaveState.current !== 'saved' && current === 'saved' && toolbar?.mode === 'preview' && toolbar.liveMarkdown !== true) {
       setReloadSeq(sequence => sequence + 1)
     }
     prevSaveState.current = current
-  }, [toolbar?.saveState, toolbar?.mode])
+  }, [toolbar?.saveState, toolbar?.mode, toolbar?.liveMarkdown])
 
   // Model-write auto-refresh (issue #855): a `write` / `edit` tool call of THIS
   // session that settled without an error and named THIS file reloads the
@@ -820,20 +820,20 @@ export function EditorHost(props: {
                 // the preview renders the just-saved content. A dirty draft
                 // (or a failed save) suppresses the reload — the draft only
                 // lives in the editor instance and a remount would drop it.
-                if (toolbar.mode === 'edit' && toolbar.dirty !== true && toolbar.saveState !== 'failed') {
+                if (toolbar.mode === 'edit' && toolbar.liveMarkdown !== true && toolbar.dirty !== true && toolbar.saveState !== 'failed') {
                   setReloadSeq(sequence => sequence + 1)
                 }
                 controlsRef.current?.setMode('preview')
               }}
             >
-              {t('preview')}
+              {t(toolbar.liveMarkdown ? 'changesHtmlRender' : 'preview')}
             </button>
             <button
               type="button"
               className={clsx(css.editorModeButton, toolbar.mode === 'edit' && css.editorModeActive)}
               onClick={() => { controlsRef.current?.setMode('edit') }}
             >
-              {t('edit')}
+              {t(toolbar.liveMarkdown ? 'changesMdRaw' : 'edit')}
             </button>
           </div>
         )}

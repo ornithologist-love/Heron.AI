@@ -1,6 +1,6 @@
 /**
  * The DOM half of markdown cross-file / anchor navigation, rendered through the
- * REAL TextEditor (and therefore the real host `MarkdownText`): heading slugs
+ * real shared document renderer and host `MarkdownText`: heading slugs
  * on rendered headings, the host delegate that makes a claimed local link
  * clickable at all, the DECODED `%23` fragment carrier, same-page scrolling in
  * the preview's own container, and the parked cross-file fragment landing once
@@ -20,15 +20,18 @@ import { createElement } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act } from 'react-dom/test-utils'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { TextEditor } from '../src/client/TextEditor.tsx'
+import { MarkdownDocument } from '../src/client/MarkdownHtml.tsx'
+import { analyzeMarkdownHtml } from '../src/client/markdown-html.ts'
+import { hostHttpBase } from '../src/client/desktop-env.ts'
+import { createMarkdownPathImages } from '../src/client/markdown-images.ts'
 import { DiffPane } from '../src/client/changes/DiffPane.tsx'
 import { attachLocale } from '../src/client/locales.ts'
 import { createSidebarStore, allLeaves } from '../src/client/state.ts'
-import { createBetterSidebarService, type FileViewerProps } from '../src/client/service.ts'
+import { createBetterSidebarService } from '../src/client/service.ts'
 import { hideEmptyAnchors, jumpToFragment } from '../src/client/markdown-navigation.ts'
-import { MARKDOWN_SURFACE_ATTR } from '../src/client/use-markdown-surface.ts'
+import { MARKDOWN_SURFACE_ATTR, useMarkdownSurface } from '../src/client/use-markdown-surface.ts'
 import type { Context } from '../src/context-types.ts'
 
 setupReactAct()
@@ -91,24 +94,26 @@ function sidebarCtx(sessionId: string): {
   }
 }
 
-/**
- * Mount the real TextEditor on one markdown file, backed by the plugin's own
- * sidebar service — so a claimed link's open is observed the way the app
- * observes it (a tab landing in the store), not through a stub.
- */
-function mountEditor(content: string, path: string, sessionId: string = nextSession()): Mounted {
+function DocumentSurface({ ctx, sessionId, path, content }: { ctx: Context; sessionId: string; path: string; content: string }) {
+  const scope = { sessionId, cwd: '/p' }
+  const surface = useMarkdownSurface({ ctx, ...scope, path })
+  const baseUrl = hostHttpBase()
+  const codeLabels = { copyLabel: 'Copy', copiedLabel: 'Copied', codeLabel: 'Code', wrapLabel: 'Wrap', unwrapLabel: 'Unwrap' }
+  const media = { scope, path, baseUrl, pathImages: createMarkdownPathImages(scope, path, baseUrl) }
+  return (
+    <div ref={surface.surfaceRef}>
+      <MarkdownDelegateProvider openFile={surface.openFile}>
+        <MarkdownDocument info={analyzeMarkdownHtml(content)} media={media} codeLabels={codeLabels} />
+      </MarkdownDelegateProvider>
+    </div>
+  )
+}
+
+/** Observe opens in the sidebar's actual tab store. */
+function mountDocument(content: string, path: string, sessionId: string = nextSession()): Mounted {
   attachLocale(new FakeLocale())
-  const { ctx, store, tabs } = sidebarCtx(sessionId)
-  const props: FileViewerProps = {
-    ctx,
-    store,
-    scope: { sessionId, cwd: '/p' },
-    path,
-    title: path.slice(path.lastIndexOf('/') + 1),
-    viewerId: 'markdown',
-    content,
-  }
-  const mounted = renderRoot(createElement(TextEditor, props))
+  const { ctx, tabs } = sidebarCtx(sessionId)
+  const mounted = renderRoot(createElement(DocumentSurface, { ctx, sessionId, path, content }))
   return { container: mounted.container, tabs, unmount: mounted.unmount }
 }
 
@@ -141,7 +146,7 @@ function mountReadingPane(path: string, markdown: string, sessionId: string = ne
   return { container: mounted.container, tabs, unmount: mounted.unmount }
 }
 
-/** The plugin's markdown surface container inside a mounted editor. */
+/** The plugin's markdown surface container inside a rendered document. */
 function surfaceOf(container: HTMLElement): HTMLElement {
   const surface = container.querySelector<HTMLElement>(`[${MARKDOWN_SURFACE_ATTR}]`)
   if (surface === null) throw new Error('markdown surface container not found')
@@ -203,7 +208,7 @@ afterEach(() => {
 
 describe('the markdown preview surface', () => {
   it('slugs rendered headings like GitHub, keeps authored ids, and reserves them first', () => {
-    const mounted = mountEditor([
+    const mounted = mountDocument([
       '## Hello, World!',
       '',
       '## Hello, World!',
@@ -228,7 +233,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('collapses an explicit empty anchor without losing its id, and deep links still land', async () => {
-    const mounted = mountEditor('intro <a id="hidden-anchor"></a> tail\n\n[jump](#hidden-anchor)\n', '/p/docs/README.md')
+    const mounted = mountDocument('intro <a id="hidden-anchor"></a> tail\n\n[jump](#hidden-anchor)\n', '/p/docs/README.md')
     const surface = surfaceOf(mounted.container)
     // The raw-HTML pass ran before the surface pass observed the tree.
     await flushMicrotasks()
@@ -246,7 +251,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('renders a claimed .md link as the host file link and opens the DOCUMENT-relative target', () => {
-    const mounted = mountEditor('See [other](./other.md) and [abs](/p/docs/third.md).\n', '/p/docs/README.md')
+    const mounted = mountDocument('See [other](./other.md) and [abs](/p/docs/third.md).\n', '/p/docs/README.md')
     const surface = surfaceOf(mounted.container)
     const link = fileLink(surface, './other.md')
     expect(link).not.toBeNull()
@@ -266,7 +271,7 @@ describe('the markdown preview surface', () => {
     // the destination alone, so the surface has to forward it: without it the
     // file opened at line 1 (and a markdown file stayed in preview, which
     // renders no source lines to put a cursor on).
-    const mounted = mountEditor(
+    const mounted = mountDocument(
       '[42](./target.md#L42) and [range](./range.md#L20-L25) and [anchor](./anchored.md#小节)\n',
       '/p/docs/README.md',
     )
@@ -284,7 +289,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('parks a heading fragment instead of forwarding a line (it has none)', () => {
-    const mounted = mountEditor('[go](./anchored.md#小节)\n', '/p/docs/README.md')
+    const mounted = mountDocument('[go](./anchored.md#小节)\n', '/p/docs/README.md')
     click(fileLink(surfaceOf(mounted.container), './anchored.md#小节')!)
     // A heading fragment rides the parked-anchor table (the target document does
     // not exist yet), so the open itself carries no line.
@@ -293,7 +298,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('keeps remote links as links and non-markdown local links as inert text', () => {
-    const mounted = mountEditor([
+    const mounted = mountDocument([
       '[site](https://example.com/a.md)',
       '',
       '[notes](./notes.txt)',
@@ -335,7 +340,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('scrolls the preview container itself for a same-page fragment', () => {
-    const mounted = mountEditor('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
+    const mounted = mountDocument('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
     const surface = surfaceOf(mounted.container)
     const heading = surface.querySelector<HTMLElement>('h2#目标标题')!
     const scrollTop = watchScrollTop(surface)
@@ -355,7 +360,7 @@ describe('the markdown preview surface', () => {
   })
 
   it('ignores a fragment the document does not carry', () => {
-    const mounted = mountEditor('[jump](#missing)\n\n## Present\n', '/p/docs/README.md')
+    const mounted = mountDocument('[jump](#missing)\n\n## Present\n', '/p/docs/README.md')
     const surface = surfaceOf(mounted.container)
     const scrollTop = watchScrollTop(surface)
     click(fileLink(surface, '#missing')!)
@@ -414,7 +419,7 @@ describe('the markdown preview surface', () => {
     // The fallback half of the same branch: with every ancestor reporting
     // `visible`, the container is the scroller (no `window.scrollTo`, no
     // `scrollIntoView` — either would drag the whole sidebar).
-    const mounted = mountEditor('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
+    const mounted = mountDocument('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
     const surface = surfaceOf(mounted.container)
     const scrollTop = watchScrollTop(surface)
     stubRectTop(surface, 60)
@@ -427,9 +432,9 @@ describe('the markdown preview surface', () => {
   })
 
   it('drives the ancestor scroller through the real surface too', () => {
-    // The same branch, end to end: the real TextEditor's own delegate, a click
+    // The same branch, end to end: the shared surface's own delegate, a click
     // on a real rendered link, and the write landing on the surrounding pane.
-    const mounted = mountEditor('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
+    const mounted = mountDocument('[jump](#目标标题)\n\n## 目标标题\n', '/p/docs/README.md')
     const scroller = document.createElement('div')
     document.body.append(scroller)
     scroller.append(mounted.container)
@@ -467,14 +472,14 @@ describe('the markdown preview surface', () => {
     // `options.line`), so the rewriter must leave it alone and the open must
     // not park a fragment named "L24".
     const session = nextSession()
-    const source = mountEditor('[jump](./other.md#L24)\n', '/p/docs/README.md', session)
+    const source = mountDocument('[jump](./other.md#L24)\n', '/p/docs/README.md', session)
     const link = fileLink(surfaceOf(source.container), './other.md')
     expect(link).not.toBeNull()
     click(link!)
     expect(source.tabs().map(tab => tab.path)).toEqual(['/p/docs/other.md'])
     source.unmount()
 
-    const target = mountEditor('## L24 is not a heading\n', '/p/docs/other.md', session)
+    const target = mountDocument('## L24 is not a heading\n', '/p/docs/other.md', session)
     const scrollTop = watchScrollTop(surfaceOf(target.container))
     stubRectTop(surfaceOf(target.container).querySelector('h2')!, 300)
     await flushMicrotasks()
@@ -498,7 +503,7 @@ describe('the markdown preview surface', () => {
     // The link's fragment cannot reach the host parser as authored — this is
     // the `%23` carrier, end to end: rewrite → host decode → delegate → park.
     const session = nextSession()
-    const source = mountEditor('[jump](./other.md#目标标题)\n', '/p/docs/README.md', session)
+    const source = mountDocument('[jump](./other.md#目标标题)\n', '/p/docs/README.md', session)
     const link = fileLink(surfaceOf(source.container), './other.md#目标标题')
     expect(link).not.toBeNull()
     click(link!)
@@ -507,7 +512,7 @@ describe('the markdown preview surface', () => {
 
     // The target document renders in its own editor (same session, same path
     // spelling the open used) and takes the parked fragment.
-    const target = mountEditor('## 目标标题\n', '/p/docs/other.md', session)
+    const target = mountDocument('## 目标标题\n', '/p/docs/other.md', session)
     const targetSurface = surfaceOf(target.container)
     const scrollTop = watchScrollTop(targetSurface)
     const heading = targetSurface.querySelector<HTMLElement>('h2#目标标题')!
@@ -519,7 +524,7 @@ describe('the markdown preview surface', () => {
     target.unmount()
 
     // Consumed: a later mount of the same document does not jump again.
-    const again = mountEditor('## 目标标题\n', '/p/docs/other.md', session)
+    const again = mountDocument('## 目标标题\n', '/p/docs/other.md', session)
     const againSurface = surfaceOf(again.container)
     const againScrollTop = watchScrollTop(againSurface)
     stubRectTop(againSurface.querySelector<HTMLElement>('h2#目标标题')!, 200)
@@ -552,7 +557,7 @@ describe('the markdown preview surface', () => {
     ].join('\n')
     /** Everything the surface pass and the delegate are responsible for. */
     const shapeOf = (text: string): Record<string, unknown> => {
-      const mounted = mountEditor(text, '/p/README.md')
+      const mounted = mountDocument(text, '/p/README.md')
       const surface = surfaceOf(mounted.container)
       const shape = {
         ids: [...surface.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')].map(heading => heading.id),
@@ -590,7 +595,7 @@ describe('the markdown preview surface', () => {
     const crlf = source
       .replace(/\r\n/g, '\n')
       .replace(/\n/g, '\r\n')
-    const mounted = mountEditor(crlf, '/p/github-toc-anchors.md')
+    const mounted = mountDocument(crlf, '/p/github-toc-anchors.md')
     const surface = surfaceOf(mounted.container)
     const headings = [...surface.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')]
     const tocAnchors = [...crlf.matchAll(/\]\((#[^)\s]*)\)/g)]
@@ -617,7 +622,7 @@ describe('the markdown preview surface', () => {
     // click to move the surface's own scroller.
     const name = 'tests/fixtures/github-toc-anchors.md'
     const source = readFileSync(join(process.cwd(), name), 'utf8')
-    const mounted = mountEditor(source, `/p/${name}`)
+    const mounted = mountDocument(source, `/p/${name}`)
     const surface = surfaceOf(mounted.container)
     const headings = [...surface.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')]
     const tocAnchors = [...source.matchAll(/\]\((#[^)\s]*)\)/g)]

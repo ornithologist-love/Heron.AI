@@ -6,6 +6,10 @@
 
 ### Unreleased
 
+- Markdown files open in an editor that renders as you type. The Raw view exposes the full source and shares the same draft and undo history.
+
+- The workbench's + menu shows one Browser entry when the host provides it. Floating windows remain visible and interactive when they overlap a native browser.
+
 - External plugins can provide a default workbench layout for matching workspaces on first open. Users can also apply these layouts from the Layout Presets menu.
 
 - Side chats use the host’s conversation view, composer, and attachments. The tab can switch between past threads, reopen archived threads, and save a thread as a main conversation.

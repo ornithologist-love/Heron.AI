@@ -1,17 +1,6 @@
 /**
- * A markdown reference that names a line must not own the file's mode forever
- * (#826, second half — the forced edit-mode flip).
- *
- * The text editor flips a markdown/html file OUT of preview when a reference
- * named a line (preview renders no source lines). That flip is part of the
- * navigation, not a property of the file: the reader must be able to go back to
- * preview afterwards. It cannot be tracked inside the viewer, because a reload
- * REMOUNTS the viewer (EditorHost renders the loading row in its place) and the
- * fresh instance — mode `preview`, no memory — would re-force the flip on every
- * refresh, including the one the preview button itself triggers.
- *
- * `tests/text-editor-line-jump.spec.tsx` renders the viewer alone, so it cannot
- * see any of this: the host is what decides when a navigation is spent.
+ * Source navigation is one-shot. Switching modes or reloading cannot replay a
+ * consumed line, while a new reference still lands and flashes its source span.
  */
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,9 +92,8 @@ function mount(ctx: Context, tab: SidebarTab, store: SidebarStore): ReturnType<t
   }))
 }
 
-/** The editor is on screen (edit mode) — in preview the CodeMirror host is hidden. */
-function editing(container: HTMLElement): boolean {
-  return container.querySelector('[class*="editorCmHidden"]') === null
+function inSourceMode(container: HTMLElement): boolean {
+  return modeButton(container, 'Raw').classList.length > modeButton(container, 'Render').classList.length
 }
 
 function modeButton(container: HTMLElement, label: string): HTMLButtonElement {
@@ -123,34 +111,33 @@ beforeEach(() => {
 })
 
 describe('a referenced line does not own the file mode (#826)', () => {
-  it('a markdown reference opens in the editor, and the reader can go back to preview', async () => {
+  it('a Markdown reference opens in source and can return to rendered mode', async () => {
     const { ctx, store, tabOf } = harness()
     const view = mount(ctx, tabOf('/tmp/readme.md', 3), store)
     try {
       await settle()
       expect(reads()).toBe(1)
       // The reference asked for source, so the file lands in the editor.
-      expect(editing(view.container)).toBe(true)
+      expect(inSourceMode(view.container)).toBe(true)
 
-      // Back to preview — this reloads (#167 part B), which REMOUNTS the viewer.
-      click(modeButton(view.container, 'Preview'))
+      // Returning to rendered Markdown keeps the existing document loaded.
+      click(modeButton(view.container, 'Render'))
       await settle()
-      expect(reads()).toBe(2)
+      expect(reads()).toBe(1)
 
-      // ...and the remount must not flip the file back into the editor.
-      expect(editing(view.container)).toBe(false)
+      expect(inSourceMode(view.container)).toBe(false)
     } finally {
       view.unmount()
     }
   })
 
-  it('the header refresh does not flip a previewed file back into the editor either', async () => {
+  it('an explicit refresh does not reopen source mode after a spent reference', async () => {
     const { ctx, store, tabOf } = harness()
     const view = mount(ctx, tabOf('/tmp/readme.md', 3), store)
     try {
       await settle()
-      expect(editing(view.container)).toBe(true)
-      click(modeButton(view.container, 'Preview'))
+      expect(inSourceMode(view.container)).toBe(true)
+      click(modeButton(view.container, 'Render'))
       await settle()
 
       const refresh = view.container.querySelector<HTMLButtonElement>(
@@ -158,23 +145,23 @@ describe('a referenced line does not own the file mode (#826)', () => {
       )!
       click(refresh)
       await settle()
-      expect(reads()).toBe(3)
+      expect(reads()).toBe(2)
 
-      expect(editing(view.container)).toBe(false)
+      expect(inSourceMode(view.container)).toBe(false)
     } finally {
       view.unmount()
     }
   })
 
-  it('a NEW line on the same open file still lands (and re-opens the editor)', async () => {
+  it('a new line on the same open file reopens source mode', async () => {
     const { ctx, store, tabOf } = harness()
     const view = mount(ctx, tabOf('/tmp/readme.md', 3), store)
     try {
       await settle()
-      expect(editing(view.container)).toBe(true)
-      click(modeButton(view.container, 'Preview'))
+      expect(inSourceMode(view.container)).toBe(true)
+      click(modeButton(view.container, 'Render'))
       await settle()
-      expect(editing(view.container)).toBe(false)
+      expect(inSourceMode(view.container)).toBe(false)
 
       // The same tab navigated to another line of the same file.
       view.rerender(createElement(EditorHost, {
@@ -190,7 +177,7 @@ describe('a referenced line does not own the file mode (#826)', () => {
       }))
       await settle()
 
-      expect(editing(view.container)).toBe(true)
+      expect(inSourceMode(view.container)).toBe(true)
     } finally {
       view.unmount()
     }
@@ -219,7 +206,7 @@ describe('a spent line must not ride along to the next file', () => {
     })
     try {
       await settle()
-      expect(editing(view.container)).toBe(true)
+      expect(inSourceMode(view.container)).toBe(true)
 
       // The real retarget path (`EditorHost.openFile` merged mode / a rename),
       // then the tab the store actually holds after it.
@@ -231,7 +218,7 @@ describe('a spent line must not ride along to the next file', () => {
       view.rerender(host(retargeted))
       await settle()
 
-      expect(editing(view.container)).toBe(false)
+      expect(inSourceMode(view.container)).toBe(false)
     } finally {
       view.unmount()
     }
@@ -285,15 +272,15 @@ describe('clicking the same chip twice lands and flashes both times', () => {
     const view = mount(ctx, tab, store)
     try {
       await settle()
-      expect(editing(view.container)).toBe(true)
+      expect(inSourceMode(view.container)).toBe(true)
       expect(landings).toHaveLength(1)
       expect(flashes).toHaveLength(1)
 
       // Leave the editor so the second landing is observable as a mode flip,
       // not just as a redundant dispatch on an already-edited file.
-      click(modeButton(view.container, 'Preview'))
+      click(modeButton(view.container, 'Render'))
       await settle()
-      expect(editing(view.container)).toBe(false)
+      expect(inSourceMode(view.container)).toBe(false)
 
       // Chip click #2 on the SAME lines. The host's navigation does not move
       // (`params.line === existing.tab.line`, so its adapter patches nothing),
@@ -305,7 +292,7 @@ describe('clicking the same chip twice lands and flashes both times', () => {
       view.rerender(host(tab))
       await settle()
 
-      expect(editing(view.container)).toBe(true)
+      expect(inSourceMode(view.container)).toBe(true)
       expect(landings).toHaveLength(2)
       expect(flashes).toHaveLength(2)
       // Both clicks flashed the SAME quoted span, starting where the caret

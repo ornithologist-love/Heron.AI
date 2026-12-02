@@ -4,9 +4,8 @@
  * Ctrl/Cmd+F keymap opens (find-in-file wiring itself is pinned by
  * editor-find.spec.tsx, which owns the extensions, the keymap and the panel
  * copy) — and the panel carries the REPLACE row, so the button reaches both
- * halves of the find/replace surface. The button also flips a markdown
- * preview to edit first, since the panel lives in the hidden CodeMirror
- * surface.
+ * halves of the find/replace surface. Markdown opens the panel in the
+ * current editable surface and preserves the rendered mode.
  */
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
@@ -60,7 +59,7 @@ function searchPanel(container: HTMLDivElement): HTMLElement | null {
   return container.querySelector('.cm-search')
 }
 
-/** The header's preview/edit toggle buttons, keyed by their label. */
+/** The header's Render/Raw toggle buttons, keyed by their label. */
 function modeButton(container: HTMLDivElement, label: string): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll('button'))
     .find(candidate => candidate.textContent === label)
@@ -70,9 +69,9 @@ function modeButton(container: HTMLDivElement, label: string): HTMLButtonElement
 
 /** The active mode toggle carries one extra class (the "active" marker). */
 function activeMode(container: HTMLDivElement): string {
-  const preview = modeButton(container, 'Preview')
-  const edit = modeButton(container, 'Edit')
-  return edit.classList.length > preview.classList.length ? 'edit' : 'preview'
+  const render = modeButton(container, 'Render')
+  const raw = modeButton(container, 'Raw')
+  return raw.classList.length > render.classList.length ? 'Raw' : 'Render'
 }
 
 afterEach(() => {
@@ -81,21 +80,22 @@ afterEach(() => {
 })
 
 describe('TextEditor find/replace toolbar button', () => {
-  it('opens the search panel, replace row included, from the toolbar button', () => {
+  it('opens the find and replace panel without leaving rendered Markdown', () => {
     attachLocale(new FakeLocale())
     const mounted = renderRoot(createElement(TextEditor, viewerProps()))
     try {
       expect(searchPanel(mounted.container)).toBeNull()
-      // The markdown viewer starts in preview, where the CodeMirror surface
-      // (and therefore the panel) is hidden — the button must flip first.
-      expect(activeMode(mounted.container)).toBe('preview')
+      expect(activeMode(mounted.container)).toBe('Render')
+      const editor = mounted.container.querySelector('.cm-editor')
+      expect(editor?.querySelector('.cm-line.md-h1')?.textContent).toBe('Title')
       click(searchButton(mounted.container))
       const panel = searchPanel(mounted.container)
       expect(panel).not.toBeNull()
       // The button reaches the REPLACE half too (an editable view's panel
       // renders the second field; a read-only one would not).
       expect(panel!.querySelector('input[name="replace"]')).not.toBeNull()
-      expect(activeMode(mounted.container)).toBe('edit')
+      expect(panel?.closest('.cm-editor')).toBe(editor)
+      expect(activeMode(mounted.container)).toBe('Render')
     } finally {
       mounted.unmount()
     }

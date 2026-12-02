@@ -228,21 +228,24 @@ describe('save-conflict banner: reload with a dirty draft (#1059)', () => {
     }
   })
 
-  it('compares against the last SAVED bytes when an edit-mode save did not reload', async () => {
+  it('compares against the last saved bytes after switching Markdown modes', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     fsRead.mockImplementation(() => Promise.resolve(readText(CONTENT, 100)))
     const { container, unmount } = mount(MARKDOWN_VIEWER)
     try {
       await settle()
-      // Markdown opens in preview; the host header's Edit toggle shows source.
-      click(modeButton(container, 'Edit'))
+      const view = viewOf(container)
       typeDraft(container)
-      // A successful save in EDIT mode does not reload (the host keeps the
-      // caret), so `content` stays at the bytes loaded when the tab opened.
+      // A success in rendered mode keeps the live document. The content prop
+      // still holds the bytes loaded when the tab opened.
       click(saveButton(container))
       await settle()
+      expect(fsRead).toHaveBeenCalledTimes(1)
+      expect(viewOf(container)).toBe(view)
       expect(fsWrite).toHaveBeenCalledTimes(1)
       expect(fsWrite.mock.calls[0]![2]).toBe(`${DRAFT_PREFIX}${CONTENT}`)
+      click(modeButton(container, 'Raw'))
+      expect(viewOf(container)).toBe(view)
       // The tool touches the file: same bytes as the last SAVE, new mtime.
       fsRead.mockImplementation(() => Promise.resolve(readText(`${DRAFT_PREFIX}${CONTENT}`, 200)))
       typeText(container, SECOND_PREFIX)

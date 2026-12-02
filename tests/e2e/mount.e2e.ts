@@ -27,10 +27,9 @@
  * suite is serial (one server instance), and any crash trips the very next
  * assertion.
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { PAGE_URL, composerEditable, createHostApi, dismissOnboarding, gotoPage, hostRpc, sendFirstMessage, sidebarApi } from './host'
 
@@ -46,14 +45,16 @@ const SEEDED_FILE = 'hello.txt'
  *  and render a sanitized SVG diagram. */
 const SEEDED_MD_FILE = 'diagram.md'
 
-/** A GitHub-style README markdown (badge div, <details> nesting markdown,
- *  inline tags in table cells), opened through the Files window's tree to
- *  prove raw-HTML runs render as sanitized DOM and the TOC outline works. */
+/** A standalone CRLF document for exercising the editable Markdown surface. */
 const SEEDED_README_FILE = 'readme-style.md'
-
-/** A 1×1 PNG for the markdown local-image probe. */
-const SEEDED_PNG = 'pic.png'
-const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+const SEEDED_README_SOURCE = [
+  '# Readme Style',
+  '',
+  '**Fixture bold**',
+  '',
+  'Editable marker.',
+  '',
+].join('\r\n')
 
 /**
  * The plugin's crash markers. The client mounts inside an error boundary that
@@ -90,72 +91,20 @@ let seededSessionId: string
 async function seedSession(): Promise<void> {
   mkdirSync(WORKSPACE_PATH, { recursive: true })
   writeFileSync(join(WORKSPACE_PATH, SEEDED_FILE), 'hello from the mount lane\n')
-  // The mermaid-chunk probe file: a markdown doc whose preview must fetch
-  // client-mermaid.js and render the fence into an SVG diagram. The
-  // reference-style link's definition sits AFTER the fence: it only
-  // resolves when the preview is one single markdown parse (the mermaid
-  // path must not split the document into independent MarkdownText blocks).
+  // The mermaid-chunk probe file: a Markdown document whose editor must
+  // fetch client-mermaid.js and render the fence into an SVG diagram.
   writeFileSync(join(WORKSPACE_PATH, SEEDED_MD_FILE), [
     '# Diagram',
-    '',
-    '[before][shared]',
     '',
     '```mermaid',
     'graph TD',
     '  A[Hello] --> B[World]',
     '```',
     '',
-    '[shared]: https://example.com',
-    '',
     'tail text',
     '',
   ].join('\n'))
-  // The local-image probe: the markdown preview's media route must serve the
-  // relative path, and a data:image destination must render as an <img>.
-  writeFileSync(join(WORKSPACE_PATH, SEEDED_PNG), Buffer.from(ONE_PIXEL_PNG, 'base64'))
-  const seededPngUrl = pathToFileURL(join(WORKSPACE_PATH, SEEDED_PNG)).href
-  // The README-style probe file: raw-HTML runs (badge wall div with an
-  // embedded script, a <details> nesting a fence + heading) plus inline tags
-  // inside a table cell. The script must be sanitized away in the preview.
-  writeFileSync(join(WORKSPACE_PATH, SEEDED_README_FILE), [
-    '# Readme Style',
-    '',
-    '<div align="center">',
-    '  <img alt="badge" src="https://img.shields.io/badge/x-y-blue" />',
-    '  <script>alert(1)</script>',
-    '</div>',
-    '',
-    '<a id="readme-anchor"></a>',
-    '## Setup',
-    '',
-    '![local image](pic.png)',
-    '',
-    `![data image](data:image/png;base64,${ONE_PIXEL_PNG})`,
-    '',
-    `![file url image](${seededPngUrl})`,
-    '',
-    '[docs link][def]',
-    '',
-    '<details>',
-    '<summary><b>Steps</b></summary>',
-    '',
-    '### Inside',
-    '',
-    '```sh',
-    'dsh plugin --profile web add x',
-    '```',
-    '',
-    '</details>',
-    '',
-    '## Table',
-    '',
-    '| col | note |',
-    '| --- | --- |',
-    '| alpha | line one<br/>line two |',
-    '',
-    '[def]: https://example.com/def',
-    '',
-  ].join('\n'))
+  writeFileSync(join(WORKSPACE_PATH, SEEDED_README_FILE), SEEDED_README_SOURCE)
   // Seeded through the lanes' dual-protocol RPC helper (./host): 0.1.1-rc.x
   // dot endpoints first, 0.1.2-alpha.1+ slash endpoints on 404 fallback, and
   // the request context carries the auth cookie when the launch URL had a
@@ -620,7 +569,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await page.waitForTimeout(1_500)
   await assertNoCrash()
 
-  // The mermaid chunk (client-mermaid.js) only loads when a previewed markdown
+  // The mermaid chunk (client-mermaid.js) loads when a rendered Markdown
   // file contains a mermaid fence. Open the seeded diagram file from the
   // explorer and require the full round-trip: chunk fetch + sanitized SVG
   // diagram in the preview.
@@ -632,14 +581,12 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow, `the seeded "${SEEDED_MD_FILE}" file must appear in the plugin's explorer`).toHaveCount(1, { timeout: 30_000 })
   await mdRow.click({ position: { x: 8, y: 8 } })
-  // The editor tab keeps its CodeMirror host mounted and hides it in preview
-  // mode; whether CodeMirror has virtualized the document's last line by now is
-  // a matter of when its hidden view was measured, so the matching element is
-  // not stable. Only the VISIBLE copy is the preview this assertion is about.
+  const diagramEditor = pane.locator('.cm-content[contenteditable="true"]:visible')
+  const tailLine = diagramEditor.locator('.cm-line').filter({ hasText: 'tail text' })
   await expect(
-    pane.getByText('tail text').filter({ visible: true }),
-    'the markdown preview must render the seeded document',
-  ).toHaveCount(1, { timeout: 30_000 })
+    tailLine,
+    'the Markdown editor must display the seeded document',
+  ).toBeVisible({ timeout: 30_000 })
   await mermaidChunk
   await expect(
     pane.locator('[data-mermaid-diagram] svg'),
@@ -649,13 +596,6 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     pane.locator('[data-mermaid-diagram]').first(),
     'the diagram node labels must render inside the SVG',
   ).toContainText('Hello', { timeout: 30_000 })
-  // Cross-fence semantics: the reference-style link [before][shared] must
-  // resolve to the definition that sits AFTER the fence — proof that the
-  // preview is a single markdown parse and not per-fence fragments.
-  await expect(
-    pane.locator('a[href="https://example.com"]').first(),
-    'reference-style links with definitions across a mermaid fence must resolve',
-  ).toContainText('before', { timeout: 30_000 })
   // Click-to-enlarge: clicking the diagram opens the zoom modal (portalled to
   // document.body), Esc closes it again.
   const modal = page.locator('[data-mermaid-modal]')
@@ -772,7 +712,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await assertNoCrash()
 
   // Selection references commit as CHIPS, not quoted blocks: select a line in
-  // the markdown preview, click the floating "add to conversation" button, and
+  // the Markdown editor, click the floating "add to conversation" button, and
   // require the composer to hold one reference chip whose label is
   // `path:lines` — with no fenced body anywhere in the draft. This is the
   // whole point of the chip path: a host that ignores the reference-insert
@@ -783,18 +723,11 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   const composer = composerEditable(page)
   await composer.click()
   await page.keyboard.type('hello')
-  const previewLine = pane.locator('p', { hasText: 'tail text' }).first()
-  // A real drag selects the text and fires mouseup with the selection still
-  // live; a synthetic triple-click can clear it before mouseup reaches the
-  // preview container's handler.
-  const lineBox = await previewLine.boundingBox()
-  expect(lineBox, 'the preview line must have a measurable box').not.toBeNull()
-  await page.mouse.move(lineBox!.x + 1, lineBox!.y + lineBox!.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(lineBox!.x + lineBox!.width - 1, lineBox!.y + lineBox!.height / 2, { steps: 8 })
-  await page.mouse.up()
+  await tailLine.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Shift+Home')
   const addToChat = page.locator('button', { hasText: /添加到对话|Add to conversation/ }).first()
-  await expect(addToChat, 'selecting preview text must raise the add-to-conversation button')
+  await expect(addToChat, 'selecting Markdown source text must raise the add-to-conversation button')
     .toBeVisible({ timeout: 10_000 })
   await addToChat.click()
   // `data-composer-chip` is the host's own anchor for a composer chip (its
@@ -823,103 +756,6 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     .toMatch(/hello\s/u)
   await assertNoCrash()
 
-  // README-style markdown (raw-HTML runs + TOC): open the seeded file and
-  // require the full round-trip — sanitized HTML leaves (badge image as a real
-  // element, active content stripped), markdown nested inside the unclosed
-  // <details> run, the inline pass turning the table cell's <br/> into an
-  // element, the reference link resolving across the HTML run, and the TOC
-  // outline jumping into the collapsed details (auto-expanding it).
-  await pane.getByRole('tab', { name: /Files|文件/ }).first().click()
-  const readmeRow = pane.locator(`[role="button"][title$="${SEEDED_README_FILE}"]:visible`)
-  await expect(
-    readmeRow,
-    `the seeded "${SEEDED_README_FILE}" file must appear in the plugin's explorer`,
-  ).toHaveCount(1, { timeout: 30_000 })
-  await readmeRow.click({ position: { x: 8, y: 8 } })
-  await expect(
-    pane.locator('[data-dsh-html-segment] img[src*="img.shields.io"]'),
-    'the badge-wall div must render its image as a real element',
-  ).toHaveCount(1, { timeout: 30_000 })
-  // Local image: a relative markdown destination must resolve through the
-  // plugin media route and actually decode. Data image: the vocabulary now
-  // admits data:image, so it must render as an <img>, not alt text.
-  const localImages = pane.locator('img[src*="/sidebar/file"]')
-  await expect(localImages, 'the relative and file: URL markdown images must render through the media route').toHaveCount(2, { timeout: 30_000 })
-  for (let index = 0; index < 2; index += 1) {
-    const image = localImages.nth(index)
-    await image.scrollIntoViewIfNeeded()
-    await expect.poll(
-      () => image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
-      { message: 'each local markdown image (relative and file: URL) must decode in the real browser' },
-    ).toBeGreaterThan(0)
-  }
-  const dataImage = pane.locator('img[src^="data:image/png;base64,"]').first()
-  await expect(dataImage, 'a markdown data:image must render as an <img>').toHaveCount(1, { timeout: 30_000 })
-  await dataImage.scrollIntoViewIfNeeded()
-  await expect.poll(
-    () => dataImage.evaluate((image) => (image as HTMLImageElement).naturalWidth),
-    { message: 'the data:image markdown image must decode' },
-  ).toBeGreaterThan(0)
-  await expect(
-    pane.locator('script'),
-    'the embedded <script> must be sanitized away',
-  ).toHaveCount(0)
-  // Scoped by the authored summary, not by the whole panel: the Side Chat tab
-  // keeps its own <details> controls (and their nested tool/reasoning rows)
-  // mounted in the same column, so a bare `pane.locator('details')` counts
-  // those too.
-  const details = pane.locator('details:has(summary:has-text("Steps"))')
-  await expect(details, 'the details run must render as a real element').toHaveCount(1, { timeout: 30_000 })
-  await expect(details.locator('summary'), 'the details summary must render').toHaveCount(1)
-  // Direct child, not merely a descendant: HTML only honors a summary there,
-  // so a block-leaf wrapper in between silently swaps in the UA's own label.
-  await expect(
-    details.locator(':scope > summary'),
-    'the summary must be a direct child of <details>',
-  ).toHaveCount(1)
-  await expect(
-    details.locator(':scope > summary'),
-    'the authored summary text must be the disclosure label',
-  ).toHaveText('Steps')
-  // The bare anchor line: the id must survive as a real anchor, and the stray
-  // `</a>` half of the pair must never be printed as source text.
-  await expect(
-    pane.locator('a#readme-anchor'),
-    'an author anchor must keep its id for deep links',
-  ).toHaveCount(1)
-  await expect(
-    pane.locator('p:has(a#readme-anchor)'),
-    'the stray close tag must not be printed next to its anchor',
-  ).not.toContainText('</a>')
-  await expect(
-    details.locator('h3', { hasText: 'Inside' }),
-    'the heading between the details tags must nest inside the element',
-  ).toHaveCount(1)
-  await expect(
-    pane.locator('[data-html-inline] br'),
-    'the table cell <br/> must render as a real element',
-  ).toHaveCount(1, { timeout: 30_000 })
-  await expect(
-    pane.locator('a[href="https://example.com/def"]'),
-    'reference links must resolve across lifted HTML runs',
-  ).toHaveCount(1, { timeout: 30_000 })
-  const tocButton = pane.locator('[data-dsh-md-toc]')
-  await expect(
-    tocButton,
-    'the TOC button must appear once the document has enough headings',
-  ).toHaveCount(1, { timeout: 30_000 })
-  await tocButton.click()
-  const tocPanel = pane.locator('[data-dsh-md-toc-panel]')
-  await expect(tocPanel, 'the TOC panel must open').toHaveCount(1)
-  const insideItem = tocPanel.locator('button', { hasText: 'Inside' })
-  await expect(insideItem, 'the nested heading must appear in the outline').toHaveCount(1)
-  await insideItem.click()
-  await expect(
-    details,
-    'jumping into a collapsed details must expand it',
-  ).toHaveAttribute('open', '')
-  await assertNoCrash()
-
   // The plugin's own console prefix must never appear in errors, and no
   // unhandled rejection may escape the sweep.
   const pluginErrors = consoleErrors.filter((text) => /dsh-better-sidebar|Unhandled/.test(text))
@@ -928,6 +764,48 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
 
   // Final screenshot: the rendered panel with a session is the lane's proof.
   await page.screenshot({ path: 'test-results/mount-final.png' })
+})
+
+test('the workbench renders and saves Markdown in one editor', async ({ page }) => {
+  await gotoPage(page)
+  await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached()
+  await dismissOnboarding(page)
+  await sendFirstMessage(page)
+
+  const toggle = page.locator('[data-dsh-panel-toggle="right"]:visible').first()
+  await expect(toggle).toBeVisible()
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+  const pane = page.locator('[data-dsh-panel="right"]:visible')
+  await expect(pane).toBeVisible()
+
+  // A Markdown file opens as an editable rendered document. Raw exposes the
+  // same source and the toolbar saves it with the file’s original line endings.
+  await pane.getByRole('button', { name: /^(Files|文件)$/ }).click()
+  await pane.locator(`[role="button"][title$="${SEEDED_README_FILE}"]:visible`).click({ position: { x: 8, y: 8 } })
+  const readmeEditor = pane.locator('.cm-content[contenteditable="true"]:visible')
+  await expect(readmeEditor.locator('.cm-line.md-h1')).toHaveText('Readme Style', { timeout: 30_000 })
+  await expect(readmeEditor.locator('strong')).toHaveText('Fixture bold')
+  const editorBeforeToggle = await readmeEditor.elementHandle()
+  const editedLine = readmeEditor.getByText(/^Editable marker\./)
+  await editedLine.click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' saved')
+  await expect(editedLine).toHaveText('Editable marker. saved')
+  await pane.getByRole('button', { name: /^(Raw|原文)$/ }).click()
+  await expect(readmeEditor.getByText('# Readme Style', { exact: true })).toBeVisible()
+  await expect(readmeEditor.getByText('**Fixture bold**', { exact: true })).toBeVisible()
+  await expect(editedLine).toHaveText('Editable marker. saved')
+  await pane.getByRole('button', { name: /^(Render|渲染)$/ }).click()
+  await expect(readmeEditor.locator('.cm-line.md-h1')).toHaveText('Readme Style')
+  await expect(editedLine).toHaveText('Editable marker. saved')
+  expect(await readmeEditor.evaluate((editor, before) => editor === before, editorBeforeToggle)).toBe(true)
+  await editorBeforeToggle.dispose()
+  const seededReadme = join(WORKSPACE_PATH, SEEDED_README_FILE)
+  expect(readFileSync(seededReadme, 'utf8')).toBe(SEEDED_README_SOURCE)
+  await pane.getByRole('button', { name: /^(Save|保存)$/ }).click()
+  await expect.poll(() => readFileSync(seededReadme, 'utf8')).toBe(
+    SEEDED_README_SOURCE.replace('Editable marker.', 'Editable marker. saved'),
+  )
 })
 
 test('the bottom workbench opens the plugin terminal (#774) without shadowing the host terminal', async ({ page }) => {
@@ -1283,32 +1161,18 @@ test('the explorer @-reference button keeps earlier chips (no whole-draft rewrit
     'the folder token stays the only plain-text reference',
   ).toHaveCount(1)
 
-  // The viewer's selection popup: its payload is a fenced MULTI-LINE string
-  // that rides the same plain-text insert. It must arrive verbatim (newlines
-  // included) and leave every chip alone.
+  // A multi-line selection from the Markdown editor must add its own chip
+  // and preserve the references already in the draft.
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow).toHaveCount(1, { timeout: 30_000 })
   await mdRow.click({ position: { x: 8, y: 8 } }) // open the file (not the @ action)
-  // Same hidden-CodeMirror copy as above: the preview is the visible one.
-  await expect(
-    pane.getByText('tail text').filter({ visible: true }),
-    'the markdown preview must render the seeded document exactly once',
-  ).toHaveCount(1, { timeout: 30_000 })
-  // A multi-line selection in the code viewer (CodeMirror): the editor path
-  // raises the same popup with a fenced payload carrying the file and its line
-  // range — the multi-line shape this module has to hand over verbatim.
-  // The preview keeps a hidden CodeMirror host mounted (unsaved edits), so
-  // every locator here has to filter for the VISIBLE copy.
-  const heading = pane.getByText('Diagram', { exact: true }).filter({ visible: true }).first()
-  const tail = pane.getByText('tail text', { exact: true }).filter({ visible: true }).first()
-  const headingBox = await heading.boundingBox()
-  const tailBox = await tail.boundingBox()
-  expect(headingBox, 'the visible preview heading must be laid out').not.toBeNull()
-  expect(tailBox, 'the visible preview line must be laid out').not.toBeNull()
-  await page.mouse.move(headingBox!.x + 2, headingBox!.y + headingBox!.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(tailBox!.x + tailBox!.width - 2, tailBox!.y + tailBox!.height / 2, { steps: 8 })
-  await page.mouse.up()
+  await pane.getByRole('button', { name: /^(Raw|原文)$/ }).click()
+  const tail = pane.locator('.cm-content[contenteditable="true"]:visible .cm-line').filter({ hasText: /^tail text$/ })
+  await expect(tail, 'the seeded text must remain visible in raw mode').toBeVisible({ timeout: 30_000 })
+  await tail.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Shift+ArrowUp')
+  await page.keyboard.press('Shift+ArrowUp')
 
   const quoteButton = page.getByRole('button', { name: /Add to conversation|添加到对话/ })
   await expect(quoteButton, 'the selection popup must offer the quote').toHaveCount(1, { timeout: 10_000 })

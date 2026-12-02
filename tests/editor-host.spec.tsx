@@ -646,12 +646,10 @@ describe('EditorHost (files window)', () => {
     }
   })
 
-  it('offers find in the host header and flips a markdown preview to edit (#1214)', async () => {
+  it('offers find in the host header in rendered Markdown', async () => {
     const { store, ctx } = setup()
     const service = ctx.betterSidebar
-    // The REAL text editor, hoisted into this host's header. A markdown file
-    // starts in preview — a surface with no find of its own — so the header's
-    // find must flip to edit before opening CodeMirror's search panel.
+    // The real text editor registers its search command with the host header.
     service.registerFileViewer({ id: 'markdown', exts: ['md'], fetchStrategy: 'fsRead', component: TextEditor })
     fsRead.mockResolvedValueOnce({ kind: 'text', content: '# Title\n\nneedle here\n', size: 22 })
     service.openTab({ type: 'editor', title: 'a.md', path: '/tmp/a.md', id: 'editor:/tmp/a.md' })
@@ -667,13 +665,12 @@ describe('EditorHost (files window)', () => {
       expect(find, 'the host header exposes the find command').not.toBeNull()
       const modeButton = (label: string): HTMLButtonElement =>
         [...container.querySelectorAll('button')].find(button => button.textContent === label) as HTMLButtonElement
-      expect(modeButton('Preview').classList.length).toBeGreaterThan(modeButton('Edit').classList.length)
+      expect(modeButton('Render').classList.length).toBeGreaterThan(modeButton('Raw').classList.length)
       expect(container.querySelector('.cm-search')).toBeNull()
 
       act(() => { find!.click() })
       expect(container.querySelector('.cm-search'), 'the find button opens the search panel').not.toBeNull()
-      // The preview→edit hop: the panel lives in the CodeMirror surface.
-      expect(modeButton('Edit').classList.length).toBeGreaterThan(modeButton('Preview').classList.length)
+      expect(modeButton('Render').classList.length).toBeGreaterThan(modeButton('Raw').classList.length)
     } finally {
       unmount()
     }

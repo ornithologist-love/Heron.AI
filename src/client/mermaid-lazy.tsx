@@ -9,7 +9,7 @@ import type { ComponentType } from 'react'
 import { lazyChunkComponent } from './lazy-chunk.tsx'
 import type { MermaidMarkdownProps } from './mermaid-blocks.ts'
 
-/** Shared with the legacy no-HTML preview path in TextEditor (re-exported). */
+/** Used by Markdown blocks and the changes reader. */
 export const LazyMermaidMarkdown = lazyChunkComponent<MermaidMarkdownProps>(
   'mermaid',
   (mod) => mod.MermaidMarkdown as ComponentType<MermaidMarkdownProps> | undefined,

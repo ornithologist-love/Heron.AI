@@ -1,8 +1,8 @@
 /**
  * Find-in-file spec (Cmd/Ctrl+F): the editor wires CodeMirror's search
  * extension into EVERY TextEditor view — the extension list is shared by the
- * code and markdown viewers, so "preview" (read-mostly) and "edit" mode both
- * get the panel, and the read-only markdown preview cannot be the only mode
+ * code and Markdown viewers, so Markdown's rendered and source modes both
+ * get the panel while keeping the same CodeMirror document
  * without it. Covers the three promises of the feature:
  *
  *  - the extensions carry the upstream search extension + keymap (Mod-f
@@ -134,12 +134,11 @@ describe('editor find-in-file (Cmd/Ctrl+F)', () => {
     unmount()
   })
 
-  it('exposes find through the host toolbar, flipping a markdown preview to edit first (#1214)', () => {
+  it('exposes find through the host toolbar in rendered Markdown', () => {
     // With `toolbar: 'host'` the viewer renders NO self toolbar — the header of
     // EditorHost does — so the registered `search` command is the whole find
     // entry for the merged editor. The command must do what the self-toolbar
-    // button did: flip a preview to edit (the panel lives in CodeMirror) and
-    // open the panel in the same click.
+    // button does: open the panel in the current CodeMirror view.
     let controls: EditorToolbarControls | null = null
     const reported: EditorToolbarState[] = []
     const props: FileViewerProps = {
@@ -163,7 +162,7 @@ describe('editor find-in-file (Cmd/Ctrl+F)', () => {
 
       act(() => { controls!.search!() })
       expect(searchField(container), 'the command opens the search panel').not.toBeNull()
-      expect(reported[reported.length - 1]?.mode, 'markdown preview → edit hop').toBe('edit')
+      expect(reported[reported.length - 1]?.mode).toBe('preview')
     } finally {
       unmount()
     }

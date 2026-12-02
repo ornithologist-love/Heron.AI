@@ -7,6 +7,8 @@
  * sandbox per-feature (warned); those paths render the warning bar and no
  * sandbox attribute.
  */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url":"http://localhost/"}
 import { describe, expect, it, beforeEach } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { createElement } from 'react'
@@ -17,6 +19,9 @@ import { HTML_IFRAME_SANDBOX } from '../src/client/html-preview.ts'
 import { DiffPane, HtmlRenderPreview } from '../src/client/changes/DiffPane.tsx'
 import { createSidebarStore } from '../src/client/state.ts'
 import type { FileViewerProps } from '../src/client/service.ts'
+import { renderRoot, setupReactAct } from './test-utils.ts'
+
+setupReactAct()
 
 const CTX = {} as Context
 
@@ -96,17 +101,21 @@ describe('HTML preview iframe sandbox', () => {
     expect(html).not.toContain('临时解锁（不安全）')
   })
 
-  it('markdown preview keeps rendering markdown, not an iframe', () => {
+  it('renders Markdown in the editable surface without an HTML iframe', () => {
     const store = createSidebarStore()
-    const html = renderToString(createElement(TextEditor, viewerProps(store, {
+    const mounted = renderRoot(createElement(TextEditor, viewerProps(store, {
       viewerId: 'markdown',
       path: '/p/readme.md',
+      title: 'readme.md',
       content: '# hi',
     })))
-    expect(html).not.toContain('<iframe')
-    expect(html).not.toContain('/sidebar/html/')
-    // The markdown is rendered into markup, not framed.
-    expect(html).toContain('<h1')
+    try {
+      const heading = mounted.container.querySelector('.cm-content[contenteditable="true"] .cm-line.md-h1')
+      expect(heading?.textContent).toBe('hi')
+      expect(mounted.container.querySelector('iframe')).toBeNull()
+    } finally {
+      mounted.unmount()
+    }
   })
 })
 

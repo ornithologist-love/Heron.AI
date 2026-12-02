@@ -244,6 +244,7 @@ export function FloatingDockWindow(props: FloatingDockWindowProps) {
       ref={frameRef}
       className={clsx(css.floatWindow, dragging && css.floatWindowDragging)}
       data-dsh-float-window={win.id}
+      data-dsh-native-browser-occluder=""
       style={{
         left: win.x,
         top: win.y,

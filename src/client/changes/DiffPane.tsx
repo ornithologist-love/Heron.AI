@@ -170,14 +170,14 @@ export function PaneTabStrip(props: { tabs: readonly PaneTab[]; active: string; 
 
 /** The reading-mode body of one markdown op target: the shared MarkdownText
  *  pass. Mermaid fences render through the same chunk-resident renderer the
- *  editor preview uses (one MarkdownText pass with the fences lifted out); the
+ *  Markdown editor uses (one MarkdownText pass with the fences lifted out); the
  *  plain path stays byte-for-byte for documents without any.
  *
  *  The body is also a markdown SURFACE: heading slugs, anchor jumps and `.md`
  *  link claiming, with relative targets resolved against the previewed file's
  *  own directory (see use-markdown-surface). Local images resolve through the
  *  owner's `pathImages` vocabulary, based on the PAGE base — the same shape the
- *  editor preview uses (see markdown-images.ts): a transport-origin http URL
+ *  Markdown editor uses (see markdown-images.ts): a transport-origin http URL
  *  would be cross-site and rejected from the desktop shell's page. */
 function MdReadingView(props: { text: string; ctx: Context; scope: SessionScope; path: string; filePath: string }) {
   const codeLabels = {

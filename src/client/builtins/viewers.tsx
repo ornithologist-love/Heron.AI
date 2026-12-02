@@ -1,13 +1,13 @@
 /**
- * The 4 built-in file viewer descriptors (markdown / html / jsonl / code),
+ * The built-in file viewer descriptors (markdown / html / jsonl / media / code),
  * exactly like external plugins register theirs.
  *
  * DSH 0.1.7 ships `ui-sidebar-documentpreview`, its own code / spreadsheet /
  * office / pdf / image / html / markdown / text previews with zoom and
  * auto-refresh, so this plugin yields every READ-ONLY preview it used to own
  * and keeps only the surfaces where it is not equivalent:
- *  - `markdown` — this plugin's own renderer (front matter, embedded HTML
- *    sanitation, floating TOC), which the user prefers to the host's;
+ *  - `markdown` — an editable Markdown document with in-place rendering and a
+ *    source mode that shares the same editor state;
  *  - `html` — the sandboxed iframe preview plus the host-less
  *    `htmlViewerNoSandbox` / `htmlViewerDefaultUnsafe` escape hatches;
  *  - `jsonl` — a record-per-row preview (the host maps `.jsonl` to its JSON

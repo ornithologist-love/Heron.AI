@@ -2162,27 +2162,6 @@ body[data-dsh-sidebar-dragging] .panel {
   color: var(--dsw-alias-label-primary);
 }
 
-.editorMd {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 16px;
-  font: var(--dsw-font-xs-13);
-}
-
-/* The DSH CodeBlock banner is position:sticky (top:0, z-index:6) so a block
-   keeps its copy action reachable inside a per-message scroll container —
-   the right call in chat, where each block owns its scroll box. In the file
-   preview every fence shares one `.editorMd` scroll container, so that sticky
-   banner pins to the top of the viewport until the *whole block* scrolls
-   past, which reads as a floating header over the document. Neutralize the
-   stickiness here (bannerWrap is the first element child of `.md-code-block`;
-   mermaid mounts are excluded since their own chrome replaces the banner). */
-.editorMd :global(.md-code-block:not([data-mermaid-processed])) > :global(div):first-child {
-  position: static;
-  z-index: auto;
-}
-
 /* ── Mermaid diagram block (markdown preview, mermaid lazy chunk) ────────
    Mirrors the md-code-block chrome the DSH CodeBlock renders, so a diagram
    reads as a peer of the surrounding fences: hairline border, layer-2
@@ -2806,123 +2785,8 @@ body[data-dsh-sidebar-dragging] .panel {
   padding: 4px 0;
 }
 
-/* A `<summary>` the renderer hoisted out of a leaf is a direct child of its
-   `<details>` (see MarkdownHtml.tsx), so it no longer sits inside
-   `.editorHtmlBlock` — match it against the preview container too. */
-.editorHtmlBlock summary,
-.editorMd details > summary {
+.editorHtmlBlock summary {
   cursor: pointer;
-}
-
-/* The zero-height sticky bar: occupies no layout, keeps the button visible
-   while the preview scrolls, and lets pointer events pass through the bar
-   itself (only the interactive children re-enable them). The bar's stacking
-   context also frames the outline panel, so its z-index must clear the DSH
-   CodeBlock banner (z-index:6) or the popover paints beneath a sticky fence
-   header. 7 sits just above that banner and below the portalled selection
-   popup (60) / mermaid modal (1000). */
-.tocBar {
-  position: sticky;
-  top: 0;
-  z-index: 7;
-  display: flex;
-  justify-content: flex-end;
-  height: 0;
-  pointer-events: none;
-}
-
-.tocButton {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  margin: 4px 2px 0 0;
-  padding: 0;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-
-.tocButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-/* The outline popover, anchored under the button (the bar is the containing
-   block; its height is 0, so the panel drops below the pinned button row). */
-.tocPanel {
-  position: absolute;
-  top: 32px;
-  right: 2px;
-  display: flex;
-  flex-direction: column;
-  width: min(300px, 82%);
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(--dsw-shadow-lv2);
-  pointer-events: auto;
-}
-
-.tocItem {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
-  text-align: left;
-  cursor: pointer;
-}
-
-.tocItem:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-/* Indent by heading level (h2 = one step, h3 = two steps…). */
-.tocItem[data-level='2'] { padding-left: 18px; }
-.tocItem[data-level='3'] { padding-left: 28px; }
-.tocItem[data-level='4'] { padding-left: 38px; }
-.tocItem[data-level='5'] { padding-left: 48px; }
-.tocItem[data-level='6'] { padding-left: 58px; }
-
-/* The tiny level number keeps deep outlines scannable. */
-.tocItemLevel {
-  flex: none;
-  font: var(--dsw-font-xxxs-11);
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.tocItemText {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The jumped-to heading flashes once (the class is added to the host-rendered
-   heading element by md-toc.tsx; @keyframes rides the CSS module). */
-@keyframes dsh-toc-flash {
-  0%, 60% { background: var(--dsw-alias-interactive-bg-hover); }
-  100% { background: transparent; }
-}
-
-.tocFlash {
-  animation: dsh-toc-flash 1.2s ease-out;
-  border-radius: 4px;
 }
 
 /* ── Read-only paged preview (files above the editable threshold) ────────
