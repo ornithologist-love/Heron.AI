@@ -127,12 +127,46 @@ window.__ModuleLoader__.load({
     }
     function ModelsHeaderCards({ providers }) {
       const cards = [h(PublicAiCard, { key: 'public', providers }),
-        ...providerNotices.map(notice => h(ProviderNoticeCard, { key: notice.id, notice }))]
-      return providerNotices.length ? h('div', { className: 'heron-ai-models-header-cards' }, cards) : cards[0]
+        ...providerNotices.map(notice => h(ProviderNoticeCard, { key: notice.id, notice })),
+        ...(globalThis.__HERON_AI_DSH_PROVIDERS__ ?? []).flatMap(provider => {
+          const signIn = providerSignIn[provider.id]
+          return signIn?.disabled && signIn.modelAccess
+            ? [h(ManualKeyCard, { key: provider.id, provider, signIn })] : []
+        })]
+      return cards.length > 1 ? h('div', { className: 'heron-ai-models-header-cards' }, cards) : cards[0]
     }
     // Filled at composition: providers whose card offers an account sign-in. The route answers
     // GET with { phase: idle | pending | signedIn | failed, url?, user?, message? } and POST by starting a login.
     const providerSignIn = /* HERON_AI_PROVIDER_SIGN_IN */ {}
+    function ManualKeyCard({ provider, signIn }) {
+      const [row, setRow] = React.useState(null), [editing, setEditing] = React.useState(false), [error, setError] = React.useState('')
+      React.useEffect(() => {
+        let cancelled = false
+        api('/heron-ai-acp/credentials?provider=' + encodeURIComponent(provider.id)).then(
+          value => { if (!cancelled) setRow(value) },
+          failure => { if (!cancelled) setError(failure.message) })
+        return () => { cancelled = true }
+      }, [provider.id])
+      return h('article', { className: 'heron-ai-public-card' },
+        h('header', { className: 'heron-ai-public-card-title' },
+          brandAssets[provider.id] ? h('img', { src: brandAssets[provider.id], alt: '', 'aria-hidden': true }) : null,
+          h('strong', null, provider.name)),
+        h('div', { className: 'heron-ai-provider-sign-in' },
+          h('button', { type: 'button', className: 'heron-ai-provider-sign-in-button', disabled: !row?.credential,
+            onClick: () => setEditing(true) }, row?.credential_configured ? '更新 API Key' : '配置 API Key'),
+          h('button', { type: 'button', className: 'heron-ai-provider-sign-in-button', disabled: true, title: '请使用 API Key' }, signIn.label)),
+        error ? h('span', { className: 'heron-ai-provider-sign-in-status', role: 'alert' }, error) : null,
+        editing ? h(Widget, { kind: 'providers', values: {
+          dialogOnly: true, requestedProvider: provider.id, busy: false, error: '',
+          providers: [{ ...row, credential: { ...row.credential, label: provider.name + ' API Key' } }],
+          dismiss: () => setEditing(false),
+          saveToken: async (id, token) => {
+            await api('/heron-ai-acp/settings', { provider: id, token }, 'PUT')
+            setRow({ ...row, credential_configured: true })
+            document.dispatchEvent(new CustomEvent('heron-ai-credential-saved', { detail: { provider: id } }))
+          },
+        } }) : null)
+    }
     function ProviderSignIn({ provider, signIn }) {
       const [status, setStatus] = React.useState(null), [error, setError] = React.useState('')
       const read = () => api(signIn.path).then(value => { setStatus(value); setError('') }, failure => setError(failure.message))
@@ -263,6 +297,7 @@ window.__ModuleLoader__.load({
       [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-group)+[data-menu-group]{margin-top:4px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l2)}
       [data-menu-group]:has(>[data-menu-group-heading] .heron-ai-model-group)>[data-menu-group-heading]{padding-top:8px;padding-bottom:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-tertiary)}
       .heron-ai-model-credits{flex:none;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover);border-radius:4px;padding:1px 5px;font-size:11px}
+      .heron-ai-model-access{flex:none;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover);border-radius:4px;padding:1px 5px;font-size:11px}
       .heron-ai-model-provider-setup:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-border-l3));outline-offset:-2px}
       [data-heron-ai-acp-mcp=true]>section>div:first-of-type{display:none!important}
     `
@@ -324,16 +359,50 @@ window.__ModuleLoader__.load({
       installHeronAiThemes(ctx, React)
       ctx.provide('heronAiWidgets', { Widget, api })
       templatesPlugin.apply(ctx)
+      const managed = Object.entries(providerSignIn).filter(([, signIn]) => signIn.modelAccess)
+      if (managed.length) {
+        const accessByProvider = new Map(managed)
+        ctx.on('model/catalog-view', async (_catalog, next) => {
+          const catalog = await next()
+          const groups = await Promise.all(catalog.groups.map(async group => {
+            const signIn = accessByProvider.get(group.id)
+            if (!signIn || !group.models.length) return group
+            const status = await api(signIn.modelAccess).catch(() => null)
+            if (status?.phase === 'gateway') return group
+            const permissions = status?.phase === 'ready' && Array.isArray(status.modelIds) ? new Set(status.modelIds) : null
+            let badge = '权限待确认', reason = '暂时无法核对模型权限，请稍后重试'
+            if (permissions) {
+              badge = '无权限'; reason = '你没有这个模型权限，请自行向上级申请'
+            } else if (status?.phase === 'missing') {
+              badge = '待配置'; reason = '请在设置 → 模型配置 API Key'
+            } else if (status?.phase === 'invalid') {
+              badge = 'Key 无效'; reason = '请在设置 → 模型重新配置 API Key'
+            }
+            return { ...group, models: group.models.map(model => permissions?.has(model.id) ? model : {
+              ...model, metadata: { ...model.metadata, accessBadge: badge, disabledReason: reason },
+            }) }
+          }))
+          return { ...catalog, groups }
+        })
+        ctx.inject(['modelDirectories'], scope => scope.effect(() => {
+          const refresh = () => scope.modelDirectories.refreshCatalog()
+          const credentialSaved = event => { if (accessByProvider.has(event.detail?.provider)) refresh() }
+          document.addEventListener('heron-ai-credential-saved', credentialSaved)
+          const timer = setInterval(refresh, 30000)
+          refresh()
+          return () => { clearInterval(timer); document.removeEventListener('heron-ai-credential-saved', credentialSaved) }
+        }))
+      }
       const sharedProvider = provider => globalThis.__HERON_AI_DSH_PROVIDERS__?.some(item => item.id === provider.id && item.public)
       ctx.inject(['settingsShell'], scope => {
         scope.slots.inject('conversation.input.model.provider-setup', () => scope.slots.register({
           name: 'conversation.input.model.provider-setup', id: 'heron-ai-provider-setup',
         }, ({ provider, close }) => h('button', {
           type: 'button', role: 'menuitem', className: 'heron-ai-model-provider-setup',
-          'aria-label': sharedProvider(provider) ? '查看公共额度' : `配置 ${provider.name} Token`,
+          'aria-label': sharedProvider(provider) ? '查看公共额度' : `配置 ${provider.name} ${providerSignIn[provider.id]?.modelAccess ? 'API Key' : 'Token'}`,
           onKeyDown: event => { if (event.key !== 'Escape') event.stopPropagation() },
           onClick: () => { close(); scope.settingsShell.open('models') },
-        }, sharedProvider(provider) ? '公共额度' : '配置 Token')))
+        }, sharedProvider(provider) ? '公共额度' : providerSignIn[provider.id]?.modelAccess ? '配置 API Key' : '配置 Token')))
       })
       // Model menu: brand marks, credit multipliers and the provider-qualified caption.
       // Provider headings are text only, so brand marks identify model rows alone; the hidden marker
@@ -356,7 +425,9 @@ window.__ModuleLoader__.load({
       }, ModelBrand))
       ctx.slots.inject('conversation.input.model.badge', () => ctx.slots.register({
         name: 'conversation.input.model.badge', id: 'heron-ai-model-credits',
-      }, ({ model }) => typeof model.metadata?.credits !== 'number' ? null : h('span', { className: 'heron-ai-model-credits' }, `x${model.metadata.credits.toFixed(2)}`)))
+      }, ({ model }) => typeof model.metadata?.accessBadge === 'string'
+        ? h('span', { className: 'heron-ai-model-access', title: model.metadata.disabledReason }, model.metadata.accessBadge)
+        : typeof model.metadata?.credits !== 'number' ? null : h('span', { className: 'heron-ai-model-credits' }, `x${model.metadata.credits.toFixed(2)}`)))
       ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({
         name: 'conversation.input.model.label', id: 'heron-ai-model-provider-label',
       }, ({ provider, model, placement }) => placement === 'option' ? model.name : `${provider.name} / ${model.name}`))
@@ -385,7 +456,8 @@ window.__ModuleLoader__.load({
               '没有 Token？前往 ', h('a', { href: help.url, target: '_blank', rel: 'noopener noreferrer',
                 onClick: event => { event.preventDefault(); window.open(help.url, '_blank', 'noopener,noreferrer') },
                 style: { color: 'var(--dsw-alias-button-primary-fill)' } }, help.label), ' 获取。') : null
-            return signIn ? h('div', { className: 'heron-ai-provider-card-extras' }, h(ProviderSignIn, { provider: provider.provider, signIn }), line) : line
+            return signIn && !signIn.disabled ? h('div', { className: 'heron-ai-provider-card-extras' },
+              h(ProviderSignIn, { provider: provider.provider, signIn }), line) : line
           }))
       ctx.inject(['layout', 'settingsShell'], installMobilePresentation)
       ctx.effect(() => {

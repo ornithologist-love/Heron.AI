@@ -2,6 +2,7 @@ import { renamedIdentifier } from '../migration/branding.mjs'
 import { is_model_provider } from './runtime/providers.mjs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { isCredentialFailure } from './credential-errors.mjs'
@@ -30,6 +31,8 @@ export async function apply(ctx, config) {
   const modelGateway = createModelGateway(ctx, config.automation ? undefined : config.modelGatewayUrl ?? process.env.HERON_AI_MODEL_GATEWAY_URL,
     { allowLocal: config.modelGatewayMode === 'remote' })
   const integrations = new Map(), owners = new Map()
+  const requestSource = new AsyncLocalStorage()
+  ctx.on('connection/request', (req, _res, next) => requestSource.run(req.headers['x-dsh-model-remote'] === '1', next))
   ctx.effect(() => async () => {
     for (const value of integrations.values()) for (const transport of value.transports.values()) await transport?.close?.()
     integrations.clear()
@@ -47,10 +50,14 @@ export async function apply(ctx, config) {
     return fs.existsSync(existing) ? existing : resolveSettings(filename)
   }
   const service = { registry, modelGateway, capabilities: new Map(), credentialIssues: new Map(), options: config,
+    isRemoteRequest: () => requestSource.getStore() === true,
     providerTransport(id) { return integrations.get(registry.definition(id)?.integration ?? owners.get(id))?.transports.get(id) },
     async providerStatus(id) { return await this.providerTransport(id)?.status?.() ?? { configured: false } },
     credentialReference(id) {
       return credentialRef('HERON_AI_' + id.toUpperCase() + '_TOKEN')
+    },
+    async readToken(id) {
+      return (await ctx.credentials.resolve(this.credentialReference(id)))?.value
     },
     async credentialConfigured(id) {
       const definition = registry.definition(id)

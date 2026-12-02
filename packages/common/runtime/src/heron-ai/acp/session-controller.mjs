@@ -91,10 +91,18 @@ class HeronAiSessionPolicy {
     const agent = found.agent
     const templates = this.ctx.get('heronAiTemplates')
     const submit = () => templates ? templates.prompt(request, next) : next(request)
-    const gateway = this.ctx.heronAiAcp.modelGateway
-    if (!gateway) return submit()
+    const service = this.ctx.heronAiAcp
+    const gateway = service.modelGateway
     const selected = await this.ctx.sessionController.configuration(request.sessionId)
-    return gateway.prompt(request, selected.model?.provider ?? agent.model.current()?.provider, submit)
+    const selection = selected.model ?? agent.model.current()
+    const selectedProvider = selection?.provider
+    await service.providerTransport?.(selectedProvider)?.guardPrompt?.({
+      remote: service.isRemoteRequest(),
+      managed: gateway?.isRemoteRequest() === true && gateway.supports(selectedProvider),
+      model: selection?.model,
+      readCredential: () => service.readToken(selectedProvider),
+    })
+    return gateway ? gateway.prompt(request, selectedProvider, submit) : submit()
   }
   async modelCatalog(catalog) {
     const groups = await Promise.all(catalog.groups.filter(group => !group.id.startsWith('heron-ai-acp-')).map(async group => {

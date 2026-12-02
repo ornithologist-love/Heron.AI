@@ -171,7 +171,8 @@ async function buildComposition(config, extensions) {
     { id: 'heron-ai-preset-selection', name: '@deepseek-ai/dsh-client-ui-agent-preset', config: { hiddenAgentPresetPrefixes: ['heron-ai-acp-', 'common-archive-', ...legacyPresetPrefixes()], seatRequiresDeveloperTools: true } },
     { id: 'heron-ai-mcp-manager', name: 'dsh-mcp-manager', config: { useIntegration: true } },
     { id: 'heron-ai-model-settings', name: '@deepseek-ai/dsh-client-ui-settings-models', config: { welcomeNotice: false, credentialOnboarding: false, credentialOnlyProviders: ai_provider_definitions.map(provider => provider.id),
-      hiddenProviders: ai_provider_definitions.filter(provider => provider.public).map(provider => provider.id),
+      hiddenProviders: ai_provider_definitions.filter(provider => provider.public ||
+        heronAi.providerSignIn[provider.id]?.disabled && heronAi.providerSignIn[provider.id].modelAccess).map(provider => provider.id),
       providerEditorLayouts: { 'heron-ai-llm-pi-ai': 'pi-ai' },
       providerIcons: Object.fromEntries(['deepseek-official', 'deepseek-account', ...ai_provider_definitions.map(provider => provider.id)].map(id => [id, modelIcons[id]])) } },
     { id: 'heron-ai-skill-manager', name: 'dsh-skill-manager', config: {
