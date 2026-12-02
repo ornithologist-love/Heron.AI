@@ -108,10 +108,8 @@ const component = bundledPlugins.length || bundle.agentDirectories.length
   ? null : buildReceipt(root, 'AI payload:' + output, () => payloadInputs(root), [output], 'payload-v1')
 if (component?.reusable) process.exit(0)
 await fs.mkdir(cache, { recursive: true })
-for (const name of ['dsh', 'community/dsh-better-sidebar']) {
-  if (!(await exists(path.join(root, 'packages', name, '.git'))) || !(await exists(path.join(root, 'packages', name, 'package.json')))) {
-    throw Error('Submodule is not initialized: ' + name + '. Run git submodule update --init --recursive.')
-  }
+if (!(await exists(path.join(root, 'packages/dsh/.git'))) || !(await exists(path.join(root, 'packages/dsh/package.json')))) {
+  throw Error('Submodule is not initialized: packages/dsh. Run git submodule update --init --recursive.')
 }
 const workspace = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'))
 // A trailing /* entry stands for every package directory directly below it.

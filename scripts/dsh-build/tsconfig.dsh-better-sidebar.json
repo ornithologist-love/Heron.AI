@@ -1,8 +1,8 @@
 {
-  "extends": "../../packages/community/dsh-better-sidebar/tsconfig.build.json",
+  "extends": "../../packages/common/docking/tsconfig.build.json",
   "compilerOptions": {
-    "rootDir": "../../packages/community/dsh-better-sidebar/src",
-    "outDir": "../../packages/community/dsh-better-sidebar/lib/types",
+    "rootDir": "../../packages/common/docking/src",
+    "outDir": "../../packages/common/docking/lib/types",
     "preserveSymlinks": false,
     "paths": {
       "@deepseek-ai/dsh-client-ui-slots": [
@@ -15,6 +15,6 @@
     "composite": false,
     "incremental": false
   },
-  "include": ["../../packages/community/dsh-better-sidebar/src"],
+  "include": ["../../packages/common/docking/src"],
   "exclude": ["**/tests/**", "**/*.test.*", "**/*.spec.*"]
 }

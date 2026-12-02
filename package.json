@@ -24,7 +24,6 @@
     "packages/dsh/packages/client/ui-model-selection",
     "packages/dsh/packages/client/ui-permission-presets",
     "packages/dsh/packages/client/ui-agent-preset",
-    "packages/community/*",
     "packages/dsh/apps/cli",
     "packages/dsh/packages/client/file-upload",
     "packages/dsh/packages/workspace/workspace",

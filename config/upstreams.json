@@ -16,9 +16,10 @@
       "branch": "main",
       "upstreamTag": "v0.33.0",
       "upstreamCommit": "0f4b87c49dc6ae4aef7371be0a78f9d277a7b4e0",
-      "license": "packages/community/dsh-better-sidebar/LICENSE",
-      "directory": "packages/community/dsh-better-sidebar"
+      "vendorBaseCommit": "582274fcfc7d7992652d6f72c4d522fb4c884786",
+      "license": "packages/common/docking/LICENSE",
+      "directory": "packages/common/docking"
     }
   },
-  "delivery": "git-submodules"
+  "delivery": "git-submodules-and-vendored-sources"
 }

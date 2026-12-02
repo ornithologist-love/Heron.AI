@@ -1,6 +1,6 @@
 ---
 type: architecture
-covers: [packages/common/runtime/src, scripts/build.mjs, scripts/build-receipt.mjs, scripts/payload-inputs.mjs, node-runtime.json]
+covers: [packages/common/runtime/src, packages/common/docking/src, scripts/build.mjs, scripts/build-receipt.mjs, scripts/payload-inputs.mjs, node-runtime.json]
 ---
 
 # Heron.AI 架构
@@ -24,7 +24,7 @@ covers: [packages/common/runtime/src, scripts/build.mjs, scripts/build-receipt.m
 ```
 
 - **核心引擎与产品扩展分工**：DSH 负责应用主循环、会话与工具调用；Heron.AI 在其上补充产品装配、模型目录与定制界面。
-- **DSH 定制边界**：DSH 子模块仅在官方提交上叠加不含业务的通用扩展点、修复与通用能力，不改写官方预编译产物；业务行为统一放在产品包中（见 [业务定制如何接入 DSH](dsh-customization.md)）。`forks.json` 仅登记产品与社区包的构建，日常构建直接使用官方 npm 预编译包（见 [依赖来源](../guides/dependencies.md)）。
+- **DSH 定制边界**：DSH 子模块仅在官方提交上叠加不含业务的通用扩展点、修复与通用能力，不改写官方预编译产物；业务行为统一放在产品包中（见 [业务定制如何接入 DSH](dsh-customization.md)）。`forks.json` 登记从源码构建的工作区组件，日常构建直接使用官方 npm 预编译包（见 [依赖来源](../guides/dependencies.md)）。
 
 ## 2. 启动与插件组合
 
@@ -63,6 +63,7 @@ covers: [packages/common/runtime/src, scripts/build.mjs, scripts/build-receipt.m
 ## 5. 新功能的归属
 
 - **公共运行时**：持有模型与原生 Agent、模板与技能注册、MCP 生命周期、工作区与宿主协议。
+- **公共工作台**：`packages/common/docking` 随 Heron.AI 维护。宿主与扩展沿用 `dsh-better-sidebar` 的插件入口和服务契约，布局与草稿继续保存在用户侧。
 - **可选扩展包**：持有业务编排、业务 Skill、远程服务策略、自动化请求与产品更新（装配边界见 [扩展架构](extensions.md)）。
 
 ## 6. 构建与发行

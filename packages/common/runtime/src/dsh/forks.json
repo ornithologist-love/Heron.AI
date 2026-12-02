@@ -32,10 +32,11 @@
   },
   {
     "directory": "dsh-better-sidebar",
-    "repository": "../community/dsh-better-sidebar",
+    "repository": "../common/docking",
     "packagePath": ".",
     "packageName": "dsh-better-sidebar",
     "version": "0.33.0",
+    "owner": "heron-ai",
     "upstreamCommit": "0f4b87c49dc6ae4aef7371be0a78f9d277a7b4e0",
     "buildProfile": "community",
     "tsdownConfig": "tsdown.config.ts",

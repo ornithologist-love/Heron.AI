@@ -189,7 +189,7 @@ importers:
         version: 2.1.1
       dsh-better-sidebar:
         specifier: workspace:*
-        version: link:packages/community/dsh-better-sidebar
+        version: link:packages/common/docking
       dsh-google-connector:
         specifier: workspace:*
         version: link:packages/common/google-connector
@@ -1025,7 +1025,7 @@ importers:
         version: 1.32.1(supports-color@9.4.0)(zod@4.6.6)
       dsh-better-sidebar:
         specifier: workspace:*
-        version: link:../../community/dsh-better-sidebar
+        version: link:../docking
       dsh-google-connector:
         specifier: workspace:*
         version: link:../google-connector
@@ -1167,7 +1167,7 @@ importers:
         specifier: ^3.3.11
         version: 3.3.13(typescript@5.6.3)
 
-  packages/community/dsh-better-sidebar:
+  packages/common/docking:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: link:../../dsh/vendor/cordis

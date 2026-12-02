@@ -2,7 +2,3 @@
 	path = packages/dsh
 	url = https://github.com/ornithologist-love/deepseek-harness.git
 	branch = feature/dsh-v0.2.2-rc.5
-[submodule "packages/dsh-better-sidebar"]
-	path = packages/community/dsh-better-sidebar
-	url = https://github.com/ornithologist-love/DSH-better-sidebar.git
-	branch = orni_master

@@ -66,13 +66,11 @@ DSH 尚在预发布阶段，很多位置没有扩展点。曾把"DSH 一行不�
 
 Typert 的 CSS、字体和文本资源过滤放在 `scripts/dsh-build/typert.mjs`。它通过官方 `WorkspaceCaches` 取得清单快照，仅过滤内存中的资源导出，再交回官方分析器；不改写安装包清单、生成器源码或编译产物。
 
-## 社区包与仓内包
+## 仓内组件
 
-社区子模块目前仅保留 `packages/community/dsh-better-sidebar`；原 `dsh-mcp-manager` 与 `dsh-skill-manager` 均已收归 `packages/common/` 直接随 Heron.AI 主仓按自有代码维护。提交不得含业务专有内容或私有信息，规则比 DSH 宽：**可以直接改源码，不要求提上游**，不追社区仓自己的测试与覆盖率规范。保留一条习惯：产品名与产品专用取值不硬编码，经插件配置或注册接口传入，业务包负责提供。
+工作台、MCP Manager 与 Skill Manager 在 `packages/common/` 随 Heron.AI 源码维护。工作台既有的插件接口和用户数据格式独立于源码目录，布局及编辑器能力可以和宿主一起演进。工作台保留 Better Sidebar 的上游来源，按需引入具体修复（见 [Git 工作流](../guides/git-workflow.md#工作台源码与上游补丁)）。
 
-BSB 自 2026-11-07 起直接固定官方 Tag，不维护 fork、不改源码：官方 v0.30 已适配 DSH 0.2.2，原有补丁只剩设置页外观一项，不值得长期追一个每周发版的上游。需要的修改提 PR 给官方。官方包不带 fork 标记，Heron.AI 构建按 `forks.json` 的版本与官方提交识别它，并在编译前运行 `prepareScripts` 声明的生成步骤（如 mermaid 内联资源）。详见 [Git 工作流](../guides/git-workflow.md#bsb-官方版本)。
-
-`packages/common/mcp-manager` 与 `packages/common/skill-manager` 按自有代码维护，不要求与社区上游保持可合并；BSB 直接用官方版本。三者都从源码编译，改源码不增加薄替换层。
+这三个组件均从源码构建。通用组件接受经过审查的功能和修复，产品配置经插件或注册接口传入。
 
 ## 测试与覆盖率
 
@@ -80,7 +78,7 @@ BSB 自 2026-11-07 起直接固定官方 Tag，不维护 fork、不改源码：�
 
 因此 DSH 补丁的验收以行为为准：测试断言用户可见的结果（角色、名称、文本、Remote 结果），新配置的默认值保持现有行为，宿主可见行为在真实宿主里验证。覆盖率在提交前看一次，只确认新增和修改的行都被执行到，不在开发循环里追 100%。
 
-DSH 上游 CI 要求 `packages/*/*/src` 按文件 100%（见 `packages/dsh/docs/testing.md`），这是上游的门槛设计：规则不会被个例逐步放松，并迫使走不到的分支要么删除、要么以 `/* v8 ignore -- 理由 */` 显式说明。这条只在补丁提交上游前补齐；本地开发与 Heron.AI 出包不以它为门槛，社区子模块不要求。
+DSH 上游 CI 要求 `packages/*/*/src` 按文件 100%（见 `packages/dsh/docs/testing.md`），这是上游的门槛设计：规则不会被个例逐步放松，并迫使走不到的分支要么删除、要么以 `/* v8 ignore -- 理由 */` 显式说明。这条只在补丁提交上游前补齐；Heron.AI 本地开发和出包按自身验证要求执行。
 
 ## 提交上游
 

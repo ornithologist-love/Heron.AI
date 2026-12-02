@@ -288,14 +288,14 @@ for (const fork of forks) {
     const result = spawnSync('git', ['-C', repository, 'rev-parse', '--verify', 'HEAD'], { encoding: 'utf8', windowsHide: true })
     if (result.error) throw result.error
     const revision = result.stdout.trim()
-    if (result.status !== 0 || !/^[a-f0-9]{40,64}$/.test(revision)) throw Error('Cannot identify submodule revision: ' + repository)
+    if (result.status !== 0 || !/^[a-f0-9]{40,64}$/.test(revision)) throw Error('Cannot identify workspace revision: ' + repository)
     revisions.set(repository, revision)
   }
   const directory = path.join(repository, fork.packagePath ?? `packages/client/${fork.directory}`)
   const manifest = await read(path.join(directory, 'package.json'))
-  // HeronAI-owned packages (owner: "heron-ai") build here but have no upstream source.
-  const source = fork.owner === 'heron-ai' ? null : sources.sources[path.basename(repository)]
-  if (fork.owner !== 'heron-ai' && (!source || path.resolve(project, source.directory) !== repository
+  // A vendored workspace keeps its original provenance under its package name.
+  const source = sources.sources[manifest.name] ?? sources.sources[path.basename(repository)]
+  if ((source || fork.upstreamCommit || fork.owner !== 'heron-ai') && (!source || path.resolve(project, source.directory) !== repository
     || source.upstreamCommit !== (fork.upstreamCommit ?? sources.sources.dsh.upstreamCommit))) throw Error('Workspace source identity differs: ' + directory)
   const installed = path.join(project, 'node_modules', manifest.name)
   if (await fs.realpath(installed) !== await fs.realpath(directory)) throw Error('Dependency is not a local workspace: ' + manifest.name)

@@ -1,7 +1,6 @@
 packages:
   - packages/common/*
   - scripts/dsh-build
-  - packages/community/*
   - packages/dsh
   - packages/dsh/vendor/*
   - packages/dsh/packages/*/*
