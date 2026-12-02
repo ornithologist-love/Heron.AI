@@ -12,6 +12,11 @@ interface Registration {
   matchers: readonly { length: number; match(address: string, path: string | undefined): boolean }[]
 }
 
+interface ExplicitTab {
+  definition: SidebarRightTabDefinition
+  enabled: boolean
+}
+
 function uriPath(address: string): string | undefined {
   try { return new URL(address).pathname } catch { return undefined }
 }
@@ -23,6 +28,11 @@ export class SidebarRightTabs {
   private active = new Map<string, Registration>()
   private definitions: readonly SidebarRightTabDefinition[] = []
   private guideBoxes: readonly SidebarRightGuideBox[] = []
+
+  constructor(
+    private readonly lookupExplicitTab?: (kind: string) => ExplicitTab | undefined,
+    private readonly subscribeExplicitTabs?: (listener: () => void) => () => void,
+  ) {}
 
   register(definition: SidebarRightTabDefinition): () => void {
     const { id, kind, guide = [], priority: band = 'extension', patterns = [] } = definition
@@ -53,7 +63,16 @@ export class SidebarRightTabs {
     }
   }
 
-  get(kind: string): SidebarRightTabDefinition | undefined { return this.active.get(kind)?.definition }
+  explicitTab(kind: string): ExplicitTab | undefined {
+    return this.active.has(kind) ? undefined : this.lookupExplicitTab?.(kind)
+  }
+
+  get(kind: string): SidebarRightTabDefinition | undefined {
+    const native = this.active.get(kind)
+    if (native !== undefined) return native.definition
+    const explicit = this.explicitTab(kind)
+    return explicit?.enabled === true ? explicit.definition : undefined
+  }
   entries(): readonly SidebarRightTabDefinition[] { return this.definitions }
   guide(): readonly SidebarRightGuideBox[] { return this.guideBoxes }
 
@@ -80,7 +99,8 @@ export class SidebarRightTabs {
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+    const offExplicit = this.subscribeExplicitTabs?.(listener)
+    return () => { this.listeners.delete(listener); offExplicit?.() }
   }
 
   private refresh(): void {

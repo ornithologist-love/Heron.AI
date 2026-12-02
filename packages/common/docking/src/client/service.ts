@@ -250,7 +250,9 @@ export interface TabDescriptor {
    * one tab per thread and to park a pending thread id in `meta`.
    * When omitted, a default `{ id, type, title }` tab is created.
    */
-  createTab?: (state: SidebarState) => { tab: SidebarTab; patch?: Partial<SidebarState> } | null
+  createTab?: (state: SidebarState, seed?: OpenTabSeed) => { tab: SidebarTab; patch?: Partial<SidebarState> } | null
+  /** Accept explicitly requested URL opens without intercepting ordinary link clicks. */
+  explicitUrl?: boolean
   /**
    * External-link target claim (v0.13.0+): when a GUI external-link click
    * is taken over, the first registered tab whose `urlTarget(url)` returns
@@ -389,6 +391,8 @@ export interface FileViewerProps {
   onToolbarControls?: (controls: EditorToolbarControls | null) => void
   /** Internal: reload the file from disk (the save-conflict banner's action). */
   onReload?: () => void
+  /** An independent presentation installed by the registered text viewer. */
+  textEditor?: import('./file-editor-presentation.ts').FileEditorPresentation
 }
 
 /** The toolbar state a text editor reports to the host's merged-mode header. */
@@ -396,8 +400,8 @@ export interface EditorToolbarState {
   /** Whether the preview/edit mode toggle applies (markdown / html / jsonl). */
   modes: boolean
   mode: 'preview' | 'edit'
-  /** Rendered and source modes share one editable Markdown surface. */
-  liveMarkdown?: boolean
+  /** Rendered and source modes share one editable buffer. */
+  editorModeLabels?: { preview: string; edit: string }
   dirty: boolean
   /** Whether saving applies (an editable document was loaded). */
   editable: boolean
@@ -423,7 +427,7 @@ export interface EditorToolbarControls {
 }
 
 /** Describes one file previewer (builtins register themselves too). */
-export interface FileViewerDescriptor {
+export type FileViewerDescriptor = {
   /** Unique id (`'image'`, `'pdf'`, `'my-plugin:csv'`). */
   id: string
   /** Display name for the settings inventory (falls back to `id` when absent). */
@@ -448,8 +452,8 @@ export interface FileViewerDescriptor {
    * registered viewer gets an enable/disable switch (icon + title + exts).
    */
   settings?: SidebarSettingsDeclaration
-  component: (props: FileViewerProps) => ReactNode
-}
+} & ({ component: (props: FileViewerProps) => ReactNode; textEditor?: never }
+  | { component?: never; textEditor: NonNullable<FileViewerProps['textEditor']> })
 
 /**
  * Describes one external file-icon registration (feature `fileIcons`).
@@ -796,7 +800,7 @@ export interface BetterSidebarService {
    * Note: `available` gates the + menu's disabled state only — it does NOT
    * refuse `openTab` (only the settings disable switch does).
    */
-  openTab(seed: OpenTabSeed, scope?: SessionScope): void
+  openTab(seed: OpenTabSeed, scope?: SessionScope, placement?: DockTabPlacement): void
   /**
    * Close a tab by id (fires descriptor.onClose). An unknown tab id is a
    * strict no-op (no state churn, no callbacks). `scope` (v0.12.0+) rides
@@ -1341,7 +1345,7 @@ export function createBetterSidebarService(
       let tab: SidebarTab
       let next: SidebarState
       if (descriptor.createTab !== undefined) {
-        const result = descriptor.createTab(state)
+        const result = descriptor.createTab(state, seed)
         if (result === null) return state
         tab = { ...result.tab, ...(seed.updateExisting === true ? fields : meta === undefined ? {} : { meta }) }
         next = applyDedupe(state, tab, descriptor, land)

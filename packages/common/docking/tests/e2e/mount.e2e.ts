@@ -20,8 +20,7 @@
  *     seeded files through the Files window's tree (separate mode: each file
  *     opens its own new tab, the seeded home "Files" tab stays the explorer),
  *     while response waits armed before goto prove the lazily-fetched editor
- *     chunk (client-editor.js) and the mermaid chunk (client-mermaid.js,
- *     rendered SVG diagram + zoom modal) loaded.
+ *     chunk (client-editor.js) loaded.
  *
  * Deterministic by construction: every wait is on a DOM/network marker, the
  * suite is serial (one server instance), and any crash trips the very next
@@ -40,12 +39,10 @@ const WORKSPACE_PATH = process.env.DSH_E2E_WORKSPACE ?? join(tmpdir(), 'dsh-e2e-
  *  exercise the file-open path (editor chunk = client-editor.js). */
 const SEEDED_FILE = 'hello.txt'
 
-/** A markdown file with a mermaid fence, opened through the Files window's
- *  tree to force the lazily-packed mermaid chunk (client-mermaid.js) to load
- *  and render a sanitized SVG diagram. */
+/** A Markdown source file used by the file-open and quote actions. */
 const SEEDED_MD_FILE = 'diagram.md'
 
-/** A standalone CRLF document for exercising the editable Markdown surface. */
+/** A CRLF document for exercising the Code fallback. */
 const SEEDED_README_FILE = 'readme-style.md'
 const SEEDED_README_SOURCE = [
   '# Readme Style',
@@ -86,13 +83,11 @@ let api: APIRequestContext
 /** The seeded session id (captured by seedSession; the Side Chat smoke's parent). */
 let seededSessionId: string
 
-/** Seed one workspace + one session (plus files for the editor/mermaid-chunk
- *  probes) through the host's unary RPC surface. */
+/** Seed a workspace, session and files for the editor through the host's unary RPC surface. */
 async function seedSession(): Promise<void> {
   mkdirSync(WORKSPACE_PATH, { recursive: true })
   writeFileSync(join(WORKSPACE_PATH, SEEDED_FILE), 'hello from the mount lane\n')
-  // The mermaid-chunk probe file: a Markdown document whose editor must
-  // fetch client-mermaid.js and render the fence into an SVG diagram.
+  // A Markdown file with source available for the quote actions.
   writeFileSync(join(WORKSPACE_PATH, SEEDED_MD_FILE), [
     '# Diagram',
     '',
@@ -209,30 +204,6 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   page.on('pageerror', (error) => pageErrors.push(String(error)))
   page.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(message.text())
-  })
-
-  // A fake Window Controls Overlay so the test can play the desktop shell's
-  // native window-control band. It starts at 0 (plain-browser behaviour, so
-  // every other assertion in this lane stays exactly as before); the mermaid
-  // section below raises it and measures the REAL layout.
-  await page.addInitScript(() => {
-    const listeners = new Set<() => void>()
-    const band = { height: 0, visible: true }
-    Object.defineProperty(navigator, 'windowControlsOverlay', {
-      configurable: true,
-      value: {
-        get visible() { return band.visible },
-        getTitlebarAreaRect: () => ({ x: 0, y: 0, width: window.innerWidth, height: band.height }),
-        addEventListener: (type: string, listener: () => void) => {
-          if (type === 'geometrychange') listeners.add(listener)
-        },
-        removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener) },
-      },
-    })
-    ;(window as unknown as { __setTitlebarBand(height: number): void }).__setTitlebarBand = (height) => {
-      band.height = height
-      for (const listener of listeners) listener()
-    }
   })
 
   // Load the shell. The app renders into #root; the plugin appends its own
@@ -397,9 +368,8 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   const activeChipTitle = pane.locator('[data-dockkit-tab][aria-selected="true"] [data-dockkit-tab-title]').first()
   const officialGeometry = await activeChipTitle.evaluate(chipGeometry)
 
-  // Sweep every type through the guide. Each open mounts a real viewer (the
-  // editor and mermaid chunks arrive lazily); a failure anywhere surfaces as a
-  // pageerror or a crash strip, both of which the next assertion sees. A pane
+  // Sweep every type through the guide. Each open mounts a viewer, where a
+  // failure appears as a pageerror or a crash strip that the next assertion sees. A pane
   // holds one guide tab, so re-seed it through the strip's add control before
   // every pick.
   for (const kind of NATIVE_TABS) {
@@ -569,14 +539,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await page.waitForTimeout(1_500)
   await assertNoCrash()
 
-  // The mermaid chunk (client-mermaid.js) loads when a rendered Markdown
-  // file contains a mermaid fence. Open the seeded diagram file from the
-  // explorer and require the full round-trip: chunk fetch + sanitized SVG
-  // diagram in the preview.
-  const mermaidChunk = page.waitForResponse(
-    (response) => response.url().includes('/sidebar/bundle/mermaid.js'),
-    { timeout: 30_000 },
-  )
+  // The packed Docking-only profile opens Markdown source through the Code fallback.
   await pane.getByRole('tab', { name: /Files|文件/ }).first().click()
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow, `the seeded "${SEEDED_MD_FILE}" file must appear in the plugin's explorer`).toHaveCount(1, { timeout: 30_000 })
@@ -585,130 +548,8 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   const tailLine = diagramEditor.locator('.cm-line').filter({ hasText: 'tail text' })
   await expect(
     tailLine,
-    'the Markdown editor must display the seeded document',
+    'the Code fallback displays the Markdown source',
   ).toBeVisible({ timeout: 30_000 })
-  await mermaidChunk
-  await expect(
-    pane.locator('[data-mermaid-diagram] svg'),
-    'the mermaid fence must render into an SVG diagram in the markdown preview',
-  ).toHaveCount(1, { timeout: 30_000 })
-  await expect(
-    pane.locator('[data-mermaid-diagram]').first(),
-    'the diagram node labels must render inside the SVG',
-  ).toContainText('Hello', { timeout: 30_000 })
-  // Click-to-enlarge: clicking the diagram opens the zoom modal (portalled to
-  // document.body), Esc closes it again.
-  const modal = page.locator('[data-mermaid-modal]')
-  await pane.locator('[data-mermaid-diagram] svg').first().click()
-  await expect(modal, 'clicking the diagram must open the zoom modal').toHaveCount(1, { timeout: 10_000 })
-  // Issue #683: the modal must zoom the CONTENT while the painted card stays
-  // put. Measured in the real browser because this is a LAYOUT defect — jsdom
-  // reports every rect as 0 and cannot tell the two apart. The pre-fix code
-  // painted the card on the transformed <svg>, so three "+" steps grew the
-  // white sheet 1.728× together with the diagram and the content:viewport
-  // ratio never changed ("跟没有缩放没区别"); the same three steps must now
-  // leave the viewport's box byte-identical.
-  const zoomGeometry = await page.evaluate(() => {
-    const viewport = document.querySelector<HTMLElement>('[data-mermaid-viewport]')
-    const stage = viewport?.parentElement ?? null
-    const svg = viewport?.querySelector('svg') ?? null
-    const box = (element: Element | null): { width: number; height: number } => {
-      const rect = element?.getBoundingClientRect()
-      return { width: Math.round(rect?.width ?? 0), height: Math.round(rect?.height ?? 0) }
-    }
-    const scaleOf = (element: Element | null): number => {
-      const matrix = /matrix\(([-\d.]+)/.exec(element === null ? '' : getComputedStyle(element).transform)
-      return matrix === null ? 1 : Number(matrix[1])
-    }
-    const before = {
-      stage: box(stage), viewport: box(viewport), svg: box(svg), scale: scaleOf(svg),
-      stageBackground: stage === null ? '' : getComputedStyle(stage).backgroundColor,
-      svgBackground: svg === null ? '' : getComputedStyle(svg).backgroundColor,
-      svgPadding: svg === null ? '' : getComputedStyle(svg).padding,
-    }
-    const zoomIn = [...document.querySelectorAll<HTMLButtonElement>('[data-mermaid-modal] button')]
-      .find(button => button.textContent === '+')
-    for (let step = 0; step < 3; step += 1) zoomIn?.click()
-    const after = { stage: box(stage), viewport: box(viewport), svg: box(svg), scale: scaleOf(svg) }
-    return { before, after }
-  })
-  expect(
-    zoomGeometry.before.scale,
-    'the modal must open framed at or below 1:1 instead of clipping the diagram at 100%',
-  ).toBeLessThanOrEqual(1)
-  expect(
-    zoomGeometry.before.svg.height,
-    'the framed diagram must fit inside the viewport',
-  ).toBeLessThanOrEqual(zoomGeometry.before.viewport.height + 1)
-  expect(
-    zoomGeometry.after.scale,
-    'the + button must scale the content up',
-  ).toBeGreaterThan(zoomGeometry.before.scale)
-  expect(zoomGeometry.after.svg, 'the content grows').not.toEqual(zoomGeometry.before.svg)
-  expect(
-    zoomGeometry.after.viewport,
-    'the viewport must NOT scale with the content (issue #683)',
-  ).toEqual(zoomGeometry.before.viewport)
-  expect(
-    zoomGeometry.after.stage,
-    'the painted card must NOT scale with the content either',
-  ).toEqual(zoomGeometry.before.stage)
-  expect(
-    zoomGeometry.before.stageBackground,
-    'the card surface belongs to the fixed stage',
-  ).not.toBe('rgba(0, 0, 0, 0)')
-  expect(
-    zoomGeometry.before.svgBackground,
-    'the transformed svg must carry no surface of its own',
-  ).toBe('rgba(0, 0, 0, 0)')
-  expect(zoomGeometry.before.svgPadding, 'nor the padding ring').toBe('0px')
-  // While it is up, the modal is the plugin's OTHER viewport-sized BODY CHILD:
-  // without the app-region reset the shell's blanket `body > :not(#root)`
-  // no-drag makes it cancel every window-drag strip (and the macOS
-  // double-click-title zoom) until it closes — issue #772. Measured against the
-  // SHELL's own darwin rules (present in this page's stylesheet, activated by
-  // the platform attribute) rather than a copy: the modal must compute the
-  // neutral `none`, while its toolbar buttons keep `no-drag` so a click on them
-  // is never a window drag.
-  const modalRegions = await page.evaluate(() => {
-    const previous = document.documentElement.dataset.platform
-    document.documentElement.dataset.platform = 'darwin'
-    const modalElement = document.querySelector('[data-mermaid-modal]')
-    const region = (element: Element | null): string => element === null
-      ? 'missing'
-      : getComputedStyle(element).getPropertyValue('-webkit-app-region').trim()
-    const result = { modal: region(modalElement), button: region(modalElement?.querySelector('button') ?? null) }
-    if (previous === undefined) delete document.documentElement.dataset.platform
-    else document.documentElement.dataset.platform = previous
-    return result
-  })
-  expect(modalRegions.modal, 'the zoom modal must opt out of app-region computation').toBe('none')
-  // DSH 0.2.2 removed the blanket control rule: only chrome rows/controls
-  // declare no-drag, and everything else computes the neutral `initial`
-  // (`none`), which contributes no drag box. That is exactly what a toolbar
-  // button inside the modal needs — a click must never start a window drag.
-  expect(modalRegions.button, 'its buttons must never start a window drag').toBe('none')
-  // Issue #805: the shell draws its native window controls OVER the page's
-  // top-right and those pointer events never reach the document, so the
-  // toolbar must sit below that band. At the reporter's 42px overlay a bare
-  // 16px inset left only the bottom 10px of each 36px button clickable while
-  // `elementFromPoint` still answered the button — the control read as dead.
-  // Play the band and measure the real layout.
-  const toolbar = page.locator('[data-mermaid-modal] [data-mermaid-toolbar]')
-  const toolbarTop = async (): Promise<number> => await toolbar.evaluate(
-    (element) => Math.round(element.getBoundingClientRect().top),
-  )
-  expect(await toolbarTop(), 'with no band the toolbar keeps its 16px inset').toBe(16)
-  await page.evaluate(() => {
-    ;(window as unknown as { __setTitlebarBand(h: number): void }).__setTitlebarBand(36)
-  })
-  await expect.poll(toolbarTop, 'a 36px band must push the toolbar clear of it').toBe(52)
-  await page.evaluate(() => {
-    ;(window as unknown as { __setTitlebarBand(h: number): void }).__setTitlebarBand(0)
-  })
-  await expect.poll(toolbarTop, 'shrinking the band must pull the toolbar back').toBe(16)
-  await page.keyboard.press('Escape')
-  await expect(modal, 'Esc must close the zoom modal').toHaveCount(0, { timeout: 10_000 })
   await assertNoCrash()
 
   // Selection references commit as CHIPS, not quoted blocks: select a line in
@@ -766,7 +607,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await page.screenshot({ path: 'test-results/mount-final.png' })
 })
 
-test('the workbench renders and saves Markdown in one editor', async ({ page }) => {
+test('the workbench Code fallback saves Markdown source', async ({ page }) => {
   await gotoPage(page)
   await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached()
   await dismissOnboarding(page)
@@ -778,28 +619,18 @@ test('the workbench renders and saves Markdown in one editor', async ({ page }) 
   const pane = page.locator('[data-dsh-panel="right"]:visible')
   await expect(pane).toBeVisible()
 
-  // A Markdown file opens as an editable rendered document. Raw exposes the
-  // same source and the toolbar saves it with the file’s original line endings.
+  // The Code fallback edits Markdown and preserves the file’s original line endings.
   await pane.getByRole('button', { name: /^(Files|文件)$/ }).click()
   await pane.locator(`[role="button"][title$="${SEEDED_README_FILE}"]:visible`).click({ position: { x: 8, y: 8 } })
   const readmeEditor = pane.locator('.cm-content[contenteditable="true"]:visible')
-  await expect(readmeEditor.locator('.cm-line.md-h1')).toHaveText('Readme Style', { timeout: 30_000 })
-  await expect(readmeEditor.locator('strong')).toHaveText('Fixture bold')
-  const editorBeforeToggle = await readmeEditor.elementHandle()
+  await expect(readmeEditor.getByText('# Readme Style', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(readmeEditor.getByText('**Fixture bold**', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('button', { name: /^(Raw|原文|Render|渲染)$/ })).toHaveCount(0)
   const editedLine = readmeEditor.getByText(/^Editable marker\./)
   await editedLine.click()
   await page.keyboard.press('End')
   await page.keyboard.insertText(' saved')
   await expect(editedLine).toHaveText('Editable marker. saved')
-  await pane.getByRole('button', { name: /^(Raw|原文)$/ }).click()
-  await expect(readmeEditor.getByText('# Readme Style', { exact: true })).toBeVisible()
-  await expect(readmeEditor.getByText('**Fixture bold**', { exact: true })).toBeVisible()
-  await expect(editedLine).toHaveText('Editable marker. saved')
-  await pane.getByRole('button', { name: /^(Render|渲染)$/ }).click()
-  await expect(readmeEditor.locator('.cm-line.md-h1')).toHaveText('Readme Style')
-  await expect(editedLine).toHaveText('Editable marker. saved')
-  expect(await readmeEditor.evaluate((editor, before) => editor === before, editorBeforeToggle)).toBe(true)
-  await editorBeforeToggle.dispose()
   const seededReadme = join(WORKSPACE_PATH, SEEDED_README_FILE)
   expect(readFileSync(seededReadme, 'utf8')).toBe(SEEDED_README_SOURCE)
   await pane.getByRole('button', { name: /^(Save|保存)$/ }).click()
@@ -1166,9 +997,8 @@ test('the explorer @-reference button keeps earlier chips (no whole-draft rewrit
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow).toHaveCount(1, { timeout: 30_000 })
   await mdRow.click({ position: { x: 8, y: 8 } }) // open the file (not the @ action)
-  await pane.getByRole('button', { name: /^(Raw|原文)$/ }).click()
   const tail = pane.locator('.cm-content[contenteditable="true"]:visible .cm-line').filter({ hasText: /^tail text$/ })
-  await expect(tail, 'the seeded text must remain visible in raw mode').toBeVisible({ timeout: 30_000 })
+  await expect(tail, 'the seeded Markdown source must remain visible').toBeVisible({ timeout: 30_000 })
   await tail.click()
   await page.keyboard.press('End')
   await page.keyboard.press('Shift+ArrowUp')

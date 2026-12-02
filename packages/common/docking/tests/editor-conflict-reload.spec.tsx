@@ -23,7 +23,7 @@ import { EditorView } from '@codemirror/view'
 import { renderRoot, setupReactAct } from './test-utils.ts'
 import type { Context } from '../src/context-types.ts'
 import { EditorHost } from '../src/client/EditorHost.tsx'
-import { TextEditor } from '../src/client/TextEditor.tsx'
+import { TextEditor } from './markdown-editor-fixture.tsx'
 import { allLeaves, createSidebarStore, type SidebarTab } from '../src/client/state.ts'
 import { createBetterSidebarService, type FileViewerProps } from '../src/client/service.ts'
 

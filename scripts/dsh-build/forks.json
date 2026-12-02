@@ -55,5 +55,29 @@
     "tsconfigs": [
       "tsconfig.dsh-better-sidebar.json"
     ]
+  },
+  {
+    "directory": "markdown-editor",
+    "repository": "../common/markdown-editor",
+    "packagePath": ".",
+    "packageName": "@common/markdown-editor",
+    "version": "0.1.0",
+    "owner": "heron-ai",
+    "marker": "render-as-edit-v1",
+    "upstreamCommit": "0f4b87c49dc6ae4aef7371be0a78f9d277a7b4e0",
+    "buildProfile": "community",
+    "tsdownConfig": "tsdown.config.ts"
+  },
+  {
+    "directory": "browser",
+    "repository": "../common/browser",
+    "packagePath": ".",
+    "packageName": "@common/browser",
+    "version": "0.1.0",
+    "owner": "heron-ai",
+    "marker": "native-browser-v1",
+    "upstreamCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
+    "buildProfile": "community",
+    "tsdownConfig": "tsdown.config.ts"
   }
 ]

@@ -151,6 +151,8 @@ async function buildComposition(config, extensions) {
     { id: 'common-preset-base', name: manifest.name + '/preset-base', config: {
       standard, delegatedModels: delegatedModelRoutes(config.providerCatalogSnapshot ?? {}) } },
     { id: 'better-sidebar', name: 'dsh-better-sidebar' },
+    { id: 'common-markdown-editor', name: '@common/markdown-editor' },
+    { id: 'common-browser', name: '@common/browser' },
     { id: 'common-brand', name: '@common/brand', config: {
       profile: { ...brandProfile, enabled: config.branding && brand.enabled },
       defaultTheme: '', defaultLocale: brandLocale,

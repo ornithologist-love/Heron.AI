@@ -346,6 +346,12 @@ URL 模式由产品插件 `heron-ai-session-view`（`packages/common/runtime/src
 
 产品内置亮暗主题，宿主 profile 可以贡献外部主题映射；用户手动选择后的保留规则不变。
 
+### H5.4 ADE 原生 Browser Tab
+
+Windows Facade 只在自己的顶层应用文档注入 `dshDesktop.nativeBrowser`（版本 1）。`packages/common/browser` 仅在提供桌面浏览器桥接时向工作台注册 Browser Tab，纯 Web 会话按链接原本的浏览器打开行为处理。Browser Tab 报告占位区的 CSS 视口矩形、DPR 和可见性，再把导航命令发给宿主。工作台浮窗在遮挡占位区时隐藏原生浏览器。Facade 用 `DPR / RenderScaling` 将 CSS 坐标转为 Avalonia DIP，并在窗口失焦或最小化时立即隐藏原生层。Tab 暂时卸载只隐藏页面，关闭 Tab、主文档导航或宿主脱离时释放控制器。
+
+站点在独立 WebView2 顶层加载，因此其 `X-Frame-Options` 和 `frame-ancestors` 不阻止该导航。访客使用 ADE Browser 专用 WebView2 数据目录，各 Tab 共享登录状态。宿主在首次导航前禁用访客 WebMessage 和宿主对象，仅允许无 URL 凭据的 HTTP(S) 顶层导航，排除应用自身的源。用户发起的有效弹窗链接在当前 Tab 导航。桥接状态只返回 URL、标题、加载、历史能力及错误。
+
 ## H6 多窗口与生命周期
 
 - **一个宿主的多个 WebView 共用一个 sidecar**；不得为每个窗口重复启动相同 dataRoot。

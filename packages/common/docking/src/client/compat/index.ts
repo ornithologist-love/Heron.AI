@@ -20,7 +20,22 @@ export function createSidebarRightCompatibility(ctx: Context, service: BetterSid
     adapter: { current: ObservableSnapshot<{ key: SessionId | undefined }> }
   }
   const layout = ctx.get('layout') as { panelInfo?: ObservableSnapshot<{ activePanelId: string | null }> } | undefined
-  const tabs = new SidebarRightTabs()
+  const tabs = new SidebarRightTabs(kind => {
+    const tab = service.getTab(kind)
+    if (tab?.explicitUrl !== true) return undefined
+    const { id, title } = tab
+    return { definition: { id, kind, title: () => typeof title === 'function' ? title() : title }, enabled: service.isTabEnabled(kind) }
+  }, listener => {
+    const offRegistry = service.subscribe(listener)
+    let enabled = store.getPrefs().tabsEnabled
+    const offPrefs = store.subscribe(() => {
+      const next = store.getPrefs().tabsEnabled
+      if (next === enabled) return
+      enabled = next
+      listener()
+    })
+    return () => { offRegistry(); offPrefs() }
+  })
   const sessions = ctx.sessions as typeof ctx.sessions & {
     retain(id: SessionId, options: { source: 'sidebarView' }): RetainedSession
   }

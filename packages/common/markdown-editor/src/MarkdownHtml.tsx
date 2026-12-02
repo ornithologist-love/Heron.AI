@@ -21,31 +21,12 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { createElement, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives'
-import { markdownTextProps, type MarkdownCopyLabels } from './markdown-labels.tsx'
-import { resolveLocalMediaDest } from './markdown-images.ts'
-import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
+import type { FileMarkdownRendering } from 'dsh-better-sidebar'
 import {
   analyzeHtmlSegment,
   type AnalyzedMarkdownHtml,
 } from './markdown-html.ts'
-import { splitMermaidBlocks } from './mermaid-blocks.ts'
-import type { SessionScope } from './api.ts'
-import css from './sidebar.module.css'
-
-/** The shared Mermaid renderer loads from its own chunk. */
-export { LazyMermaidMarkdown } from './mermaid-lazy.tsx'
-import { LazyMermaidMarkdown } from './mermaid-lazy.tsx'
-
-/** Everything the sanitizers need to resolve local media + scope the route. */
-export interface MarkdownHtmlMedia {
-  scope: SessionScope
-  path: string
-  /** The PAGE base, reverse-proxy prefix included (`hostHttpBase()`). */
-  baseUrl: string
-  /** The owner's local-path image vocabulary for markdown runs. */
-  pathImages?: MarkdownPathImages | undefined
-}
+type MarkdownHtmlMedia = Omit<FileMarkdownRendering, 'openFile' | 'fences'>
 
 /** Tag-like text in a rendered text node — the inline pass gate. */
 const TAGLIKE_TEXT_RE = /<\/?[a-zA-Z][a-zA-Z0-9-]*[\s/>]/
@@ -81,7 +62,7 @@ function postProcessSanitized(root: Element, media: MarkdownHtmlMedia): void {
   for (const element of root.querySelectorAll('img, video, audio, source')) {
     const src = element.getAttribute('src')
     if (src === null) continue
-    element.setAttribute('src', resolveLocalMediaDest(src, media.scope, media.path, media.baseUrl))
+    element.setAttribute('src', media.resolveMedia(src))
   }
 }
 
@@ -101,7 +82,7 @@ function rewriteFileUrlMedia(source: string, media: MarkdownHtmlMedia): string {
     for (const attribute of ['src', 'poster']) {
       const value = element.getAttribute(attribute)
       if (value === null || !/^file:/i.test(value.trim())) continue
-      element.setAttribute(attribute, resolveLocalMediaDest(value, media.scope, media.path, media.baseUrl))
+      element.setAttribute(attribute, media.resolveMedia(value))
     }
   }
   return template.innerHTML
@@ -243,7 +224,6 @@ interface MarkdownSegmentProps {
   text: string
   hasMermaid: boolean
   media: MarkdownHtmlMedia
-  codeLabels: MarkdownCopyLabels
 }
 
 /**
@@ -254,8 +234,7 @@ interface MarkdownSegmentProps {
  * mermaid chunk mounting, shiki highlighting settling) — it is idempotent and
  * skips its own output, so mutation feedback settles after one extra pass.
  */
-function MarkdownSegment({ text, hasMermaid, media, codeLabels }: MarkdownSegmentProps): ReactNode {
-  const pathImages = media.pathImages
+function MarkdownSegment({ text, hasMermaid, media }: MarkdownSegmentProps): ReactNode {
   const containerRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const container = containerRef.current
@@ -304,8 +283,8 @@ function MarkdownSegment({ text, hasMermaid, media, codeLabels }: MarkdownSegmen
   return (
     <div ref={containerRef}>
       {hasMermaid
-        ? <LazyMermaidMarkdown text={text} codeLabels={codeLabels} pathImages={pathImages} />
-        : <MarkdownText {...markdownTextProps(text, codeLabels, pathImages)} />}
+        ? media.renderMermaid(text)
+        : <MarkdownText {...media.textProps(text)} />}
     </div>
   )
 }
@@ -313,7 +292,7 @@ function MarkdownSegment({ text, hasMermaid, media, codeLabels }: MarkdownSegmen
 /** A sanitized, balanced HTML span rendered as its own block. */
 function HtmlLeaf({ html }: { html: string }): ReactNode {
   return (
-    <div className={css.editorHtmlBlock} data-dsh-html-segment dangerouslySetInnerHTML={{ __html: html }} />
+    <div data-dsh-html-segment dangerouslySetInnerHTML={{ __html: html }} />
   )
 }
 
@@ -332,7 +311,6 @@ type PreparedSegment =
 interface MarkdownDocumentProps {
   info: AnalyzedMarkdownHtml
   media: MarkdownHtmlMedia
-  codeLabels: MarkdownCopyLabels
 }
 
 /**
@@ -344,7 +322,7 @@ interface MarkdownDocumentProps {
  * frames still open at the end of the document are closed like a browser
  * parser would. Sanitization runs once per prepared change, in a memo.
  */
-export function MarkdownDocument({ info, media, codeLabels }: MarkdownDocumentProps): ReactNode {
+export function MarkdownDocument({ info, media }: MarkdownDocumentProps): ReactNode {
   const prepared = useMemo<PreparedSegment[]>(() => info.segments.map((segment): PreparedSegment => {
     if (segment.kind === 'markdown') {
       const defs = info.referenceDefinitions
@@ -356,11 +334,11 @@ export function MarkdownDocument({ info, media, codeLabels }: MarkdownDocumentPr
       // heading fragment survives the host parser and every local link the
       // plugin does not claim stays inert; image-referenced definitions are
       // left alone by that pass so the renderer can still resolve them.
-      const text = rewriteLocalMarkdownLinks(raw, media.path, media.scope.cwd)
+      const text = media.rewriteLinks(raw)
       return {
         kind: 'markdown',
         text,
-        hasMermaid: splitMermaidBlocks(text).some((block) => block.kind === 'mermaid'),
+        hasMermaid: media.hasMermaid(text),
       }
     }
     const parts: PreparedHtmlPart[] = []
@@ -407,7 +385,7 @@ export function MarkdownDocument({ info, media, codeLabels }: MarkdownDocumentPr
   let key = 0
   for (const segment of prepared) {
     if (segment.kind === 'markdown') {
-      emit(<MarkdownSegment key={`md-${key += 1}`} text={segment.text} hasMermaid={segment.hasMermaid} media={media} codeLabels={codeLabels} />)
+      emit(<MarkdownSegment key={`md-${key += 1}`} text={segment.text} hasMermaid={segment.hasMermaid} media={media} />)
       continue
     }
     for (const part of segment.parts) {

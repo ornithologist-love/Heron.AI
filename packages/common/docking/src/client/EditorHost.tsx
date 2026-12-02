@@ -48,6 +48,7 @@ import { relativeTo } from './paths.ts'
 import { resolveNativeSidebarPath, resolveSidebarPath } from './paths.ts'
 import { clearRetargetedPath, closePathTabs, consumeRetargetedPath, pathTabKey, retargetPathTabs } from './tree-mutations.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerDescriptor, TabActionDescriptor } from './service.ts'
+import { LazyTextEditor } from './lazy-text-editor.tsx'
 import { DEFAULT_PANEL_SIDE, mintTabId, openTabBeside, stateLeafWithTab, type SidebarStore, type SidebarTab } from './state.ts'
 import css from './sidebar.module.css'
 
@@ -679,11 +680,11 @@ export function EditorHost(props: {
   const prevSaveState = useRef<EditorToolbarState['saveState'] | undefined>(undefined)
   useEffect(() => {
     const current = toolbar?.saveState
-    if (prevSaveState.current !== 'saved' && current === 'saved' && toolbar?.mode === 'preview' && toolbar.liveMarkdown !== true) {
+    if (prevSaveState.current !== 'saved' && current === 'saved' && toolbar?.mode === 'preview' && toolbar.editorModeLabels === undefined) {
       setReloadSeq(sequence => sequence + 1)
     }
     prevSaveState.current = current
-  }, [toolbar?.saveState, toolbar?.mode, toolbar?.liveMarkdown])
+  }, [toolbar?.saveState, toolbar?.mode, toolbar?.editorModeLabels])
 
   // Model-write auto-refresh (issue #855): a `write` / `edit` tool call of THIS
   // session that settled without an error and named THIS file reloads the
@@ -820,20 +821,20 @@ export function EditorHost(props: {
                 // the preview renders the just-saved content. A dirty draft
                 // (or a failed save) suppresses the reload — the draft only
                 // lives in the editor instance and a remount would drop it.
-                if (toolbar.mode === 'edit' && toolbar.liveMarkdown !== true && toolbar.dirty !== true && toolbar.saveState !== 'failed') {
+                if (toolbar.mode === 'edit' && toolbar.editorModeLabels === undefined && toolbar.dirty !== true && toolbar.saveState !== 'failed') {
                   setReloadSeq(sequence => sequence + 1)
                 }
                 controlsRef.current?.setMode('preview')
               }}
             >
-              {t(toolbar.liveMarkdown ? 'changesHtmlRender' : 'preview')}
+              {toolbar.editorModeLabels?.preview ?? t('preview')}
             </button>
             <button
               type="button"
               className={clsx(css.editorModeButton, toolbar.mode === 'edit' && css.editorModeActive)}
               onClick={() => { controlsRef.current?.setMode('edit') }}
             >
-              {t(toolbar.liveMarkdown ? 'changesMdRaw' : 'edit')}
+              {toolbar.editorModeLabels?.edit ?? t('edit')}
             </button>
           </div>
         )}
@@ -953,9 +954,10 @@ export function EditorHost(props: {
             </div>
           )}
           {!showEmpty && load.status === 'binary' && <BinaryDownload scope={scope} path={path} />}
-          {!showEmpty && load.status === 'ready' && createElement(load.viewer.component, {
+          {!showEmpty && load.status === 'ready' && createElement(load.viewer.component ?? LazyTextEditor, {
             ctx, store, scope, path, title,
             viewerId: load.viewer.id,
+            textEditor: load.viewer.textEditor,
             // The reference's landing line, if the address carried one (#826)
             // AND this open has not spent it yet. Only the text viewer acts on
             // it; a markdown/html/image viewer gets the field and ignores it.

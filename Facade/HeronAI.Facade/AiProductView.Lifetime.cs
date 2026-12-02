@@ -70,6 +70,7 @@ public sealed partial class AiProductView
             _browser.AdapterDestroyed += OnDetached;
             try
             {
+                ClearNativeBrowserTabs();
                 Content = null; // NativeWebView detachment closes the controller and destroys its adapter.
                 await detached.Task.WaitAsync(TimeSpan.FromSeconds(5), _browserLifetime.Token);
             }
@@ -108,7 +109,7 @@ public sealed partial class AiProductView
             if (_disposed) return;
             BeginLoading();
             _browserReleased = false;
-            Content = _browser;
+            Content = _browserSurface;
             // StartAsync reuses the running Node and its authenticated URL. It does
             // not stop or restart the runtime for browser reclamation.
             var uri = await _runtime.StartAsync(_browserLifetime.Token);

@@ -31,7 +31,7 @@ import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { EditorView } from '@codemirror/view'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { TextEditor } from '../src/client/TextEditor.tsx'
+import { TextEditor } from './markdown-editor-fixture.tsx'
 import { createSidebarStore } from '../src/client/state.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerProps } from '../src/client/service.ts'
 

@@ -13,6 +13,7 @@
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
+    "paths": { "dsh-better-sidebar": ["./src/index.ts"] },
     "noEmit": true,
     "types": ["node"]
   },

@@ -22,8 +22,9 @@ import { join } from 'node:path'
 import { act } from 'react-dom/test-utils'
 import { MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { MarkdownDocument } from '../src/client/MarkdownHtml.tsx'
-import { analyzeMarkdownHtml } from '../src/client/markdown-html.ts'
+import { MarkdownDocument } from '../../markdown-editor/src/MarkdownHtml.tsx'
+import { analyzeMarkdownHtml } from '../../markdown-editor/src/markdown-html.ts'
+import { fileMarkdownRendering, markdownFences } from '../src/client/file-markdown-rendering.tsx'
 import { hostHttpBase } from '../src/client/desktop-env.ts'
 import { createMarkdownPathImages } from '../src/client/markdown-images.ts'
 import { DiffPane } from '../src/client/changes/DiffPane.tsx'
@@ -103,7 +104,7 @@ function DocumentSurface({ ctx, sessionId, path, content }: { ctx: Context; sess
   return (
     <div ref={surface.surfaceRef}>
       <MarkdownDelegateProvider openFile={surface.openFile}>
-        <MarkdownDocument info={analyzeMarkdownHtml(content)} media={media} codeLabels={codeLabels} />
+        <MarkdownDocument info={analyzeMarkdownHtml(content, markdownFences)} media={fileMarkdownRendering(media, codeLabels)} />
       </MarkdownDelegateProvider>
     </div>
   )

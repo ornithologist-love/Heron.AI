@@ -82,6 +82,7 @@ import {
   matchWorkspacePreset,
   normalizeWorkspaceKey,
   sanitizeLayoutDoc,
+  sessionLayoutForStorage,
   type LayoutStoragePort,
   type PersistedWorkspaceLayout,
   type RegisteredWorkspacePreset,
@@ -144,6 +145,8 @@ export interface SidebarTab {
   /** Transient 1-based line a file reference named (`a/b.c#L131`, `a/b.c:131`). */
   line?: number
   diff?: SidebarDiffRef
+  /** Keep this occurrence in its session and out of the shared workspace layout. */
+  sessionOnly?: boolean
   /** Plugin-owned JSON-serializable state, preserved across reloads. */
   meta?: unknown
 }
@@ -1472,7 +1475,7 @@ export class SidebarStore {
 
   private writePersisted(sessionId: string, state: SidebarState): void {
     try {
-      localStorage.setItem(`${STORAGE_PREFIX}:${sessionId}`, JSON.stringify(state))
+      localStorage.setItem(`${STORAGE_PREFIX}:${sessionId}`, JSON.stringify(sessionLayoutForStorage(state)))
     } catch {
       // Storage full or unavailable
     }

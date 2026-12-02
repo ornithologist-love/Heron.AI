@@ -1,0 +1,28 @@
+{
+  "name": "@common/markdown-editor",
+  "version": "0.1.0",
+  "description": "Render-as-edit Markdown file viewer for the Docking workbench.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./client": { "types": "./lib/types/client/index.d.ts", "default": "./lib/client.js" },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": { "platform": "web", "inject": ["dsh-better-sidebar"] }
+  },
+  "files": ["lib", "src", "LICENSE", "README.md"],
+  "license": "MIT",
+  "heronAiFork": "render-as-edit-v1",
+  "devDependencies": {
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.8",
+    "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
+    "dompurify": "^3.4.1",
+    "dsh-better-sidebar": "workspace:*",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  }
+}

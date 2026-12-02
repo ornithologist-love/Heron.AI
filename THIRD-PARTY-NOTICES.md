@@ -10,6 +10,8 @@ The source distribution retains these upstream licenses:
 | DSH MCP Manager | MIT | [License](packages/common/mcp-manager/LICENSE) |
 | DSH Skill Manager | MIT | [License](packages/common/skill-manager/LICENSE) |
 | DSH Better Sidebar | MIT | [License](packages/common/docking/LICENSE) |
+| Markdown editor source from DSH Better Sidebar | MIT | [License](packages/common/markdown-editor/LICENSE) |
+| Native Browser front-end source from DSH | MIT | [License](packages/common/browser/LICENSE) |
 | Google Sans | SIL OFL 1.1 | [Original notice](packages/common/ui/typography/google-sans/OFL.txt) |
 | Noto Sans SC | SIL OFL 1.1 | [Original notice](packages/common/ui/typography/noto-sans-sc/OFL.txt) |
 | IBM Plex Mono | SIL OFL 1.1 | [Original notice](packages/common/ui/typography/ibm-plex-mono/OFL.txt) |

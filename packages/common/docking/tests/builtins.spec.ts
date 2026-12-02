@@ -302,14 +302,14 @@ describe('side chat close releases the legacy agent handle', () => {
 })
 
 describe('built-in file viewer registrations', () => {
-  it('registers the 5 built-in file viewers (the read-only previews yielded to the host)', () => {
+  it('registers the host workbench file viewers', () => {
     const { service } = setup()
     expect(service.getFileViewers().map(v => v.id).sort()).toEqual(
-      ['code', 'html', 'jsonl', 'markdown', 'media'],
+      ['code', 'html', 'jsonl', 'media'],
     )
     // The yielded ids are gone: the host's own document preview
     // (ui-sidebar-documentpreview) owns images, pdf, spreadsheets, office
-    // and plain text; the plugin keeps only markdown / html / the JSONL
+    // and plain text; the workbench keeps HTML, the JSONL
     // record preview / the media player / the editable code catch-all.
     for (const id of ['image', 'pdf', 'binary-download']) {
       expect(service.getFileViewers().map(v => v.id), `${id} must not be built in`).not.toContain(id)
@@ -345,11 +345,16 @@ describe('built-in file viewer registrations', () => {
     expect(service.matchFileViewer('anything.zzz')?.id).toBe('code')
   })
 
-  it('markdown claims md/markdown before the catch-all', () => {
+  it('the Markdown plugin claims its file extensions while mounted', async () => {
     const { service } = setup()
+    const { markdownViewer } = await import('../../markdown-editor/src/client/index.tsx')
+    expect(service.matchFileViewer('readme.md')?.id).toBe('code')
+    const dispose = service.registerFileViewer(markdownViewer)
     expect(service.matchFileViewer('readme.md')?.id).toBe('markdown')
     expect(service.matchFileViewer('readme.markdown')?.id).toBe('markdown')
     expect(service.matchFileViewer('readme.md', new Uint8Array([0x61]))?.id).toBe('markdown')
+    dispose()
+    expect(service.matchFileViewer('readme.md')?.id).toBe('code')
   })
 
   it('html claims html/htm before the catch-all', () => {

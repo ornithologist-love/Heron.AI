@@ -1,10 +1,8 @@
 /**
  * The code/markdown file viewer: a CodeMirror 6 editor with line wrapping,
- * syntax highlighting (extension-keyed language), a dirty dot and Ctrl/Cmd+S
- * save, and in-place Markdown rendering. Registered as the
- * `code` (catch-all) and `markdown` built-in viewers; the editor tab host
- * fetches the content through the fsRead strategy and passes it in props,
- * so this component never fetches or dispatches — it only edits.
+ * syntax highlighting, a dirty dot and Ctrl/Cmd+S save. A registered viewer
+ * can provide a rendered mode over the same editable document. The tab host
+ * loads file content and supplies its save baseline.
  *
  * The toolbar (mode toggle / dirty dot / save / status) renders as its own
  * row below the host's title bar, VSCode-style — unless the host passes
@@ -15,15 +13,14 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { createRoot } from 'react-dom/client'
 import { markdown as markdownLanguageSupport, markdownLanguage } from '@codemirror/lang-markdown'
+import { syntaxTree } from '@codemirror/language'
 import clsx from 'clsx'
-import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView as CodeMirrorView, keymap, lineNumbers } from '@codemirror/view'
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Decoration, EditorView as CodeMirrorView, keymap, lineNumbers, ViewPlugin, WidgetType } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
-import { IconCheckOutlineRegular, IconSearchOutlineRegular, MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import { markdownTextProps } from './markdown-labels.tsx'
+import { IconCheckOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   applyGitLineKinds,
   CmGitGutterCompartment,
@@ -31,9 +28,6 @@ import {
   type GitGutterHost,
 } from './editor-git-gutter.ts'
 import { api, htmlUrl, SidebarApiError } from './api.ts'
-import { hostHttpBase } from './desktop-env.ts'
-import { createMarkdownPathImages } from './markdown-images.ts'
-import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
 import { languageForPath } from './lang.ts'
 import { cmSurfaceTheme, CmThemeCompartment } from './cm-themes.ts'
 import { cmSearchExtensions, CmSearchPhrases } from './cm-search.ts'
@@ -45,12 +39,9 @@ import { insertReferenceOrText, type PendingReference } from './conversation-dra
 import { useSelectionPopup } from './selection-popup.ts'
 import { buildSelectionInsert, type SelectionLines } from './selection-payload.ts'
 import { insertQuoteChip, type QuoteSelection } from './selection-quote.ts'
-import { LazyMermaidMarkdown } from './mermaid-lazy.tsx'
-import { analyzeMarkdownHtml } from './markdown-html.ts'
-import { MarkdownDocument } from './MarkdownHtml.tsx'
-import { renderAsEdit } from './markdown-render-as-edit.ts'
+import type { FileEditorCodeMirror } from './file-editor-presentation.ts'
+import { useFileMarkdownRendering } from './file-markdown-rendering.tsx'
 import { LargeFileView } from './LargeFileView.tsx'
-import { useMarkdownSurface } from './use-markdown-surface.ts'
 import { localeSignature, t } from './locales.ts'
 import { HtmlPreviewFrame } from './HtmlPreviewFrame.tsx'
 import type { EditorToolbarState, FileViewerProps } from './service.ts'
@@ -58,6 +49,11 @@ import css from './sidebar.module.css'
 
 /** Previewable files (rendered output vs source editing). */
 type ViewMode = 'preview' | 'edit'
+
+const editorCodeMirror: FileEditorCodeMirror = {
+  StateEffect, StateField, Decoration, EditorView: CodeMirrorView, ViewPlugin, WidgetType, syntaxTree,
+  markdownLanguage: () => markdownLanguageSupport({ base: markdownLanguage }),
+}
 
 /**
  * The popup's payload: the built-in reference chip #1052 already minted PLUS
@@ -108,7 +104,7 @@ export function editScrollOf(scope: { sessionId: string }, path: string): number
 }
 
 export function TextEditor(props: FileViewerProps) {
-  const { ctx, scope, path, viewerId, content, size, largeFile, line } = props
+  const { ctx, scope, path, viewerId, content, size, largeFile, line, textEditor } = props
   const [mode, setMode] = useState<ViewMode>('preview')
   const [dirty, setDirty] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
@@ -148,40 +144,12 @@ export function TextEditor(props: FileViewerProps) {
   const [localeSig, setLocaleSig] = useState(() => localeSignature())
   /** The app's resolved color scheme; the editor re-themes in place on flips. */
   const [dark, setDark] = useState(() => isDarkScheme())
-  const markdown = viewerId === 'markdown'
-  const markdownView = useRef<Compartment | null>(null)
-  const { sessionId, cwd } = scope
-  const { openFile: openMarkdownFile } = useMarkdownSurface({ ctx, sessionId, cwd, path })
-  const markdownViewExtensions = useMemo(() => {
-    if (!markdown) return []
-    const baseUrl = hostHttpBase()
-    const mediaScope = { sessionId, cwd }
-    const pathImages = createMarkdownPathImages(mediaScope, path, baseUrl)
-    const media = { scope: mediaScope, path, baseUrl, pathImages }
-    const codeLabels = {
-      copyLabel: t('copy'),
-      copiedLabel: t('copied'),
-      codeLabel: t('codeBlockTitle'),
-      wrapLabel: t('codeBlockWrap'),
-      unwrapLabel: t('codeBlockUnwrap'),
-    }
-    const surface = renderAsEdit((element, kind, text) => {
-      const root = createRoot(element)
-      const source = rewriteLocalMarkdownLinks(text, path, cwd)
-      const block = kind === 'mermaid'
-        ? <LazyMermaidMarkdown text={source} codeLabels={codeLabels} pathImages={pathImages} />
-        : kind === 'html'
-          ? <MarkdownDocument info={analyzeMarkdownHtml(text)} media={media} codeLabels={codeLabels} />
-          : <MarkdownText {...markdownTextProps(source, codeLabels, pathImages)} />
-      root.render(
-        <MarkdownDelegateProvider openFile={openMarkdownFile}>{block}</MarkdownDelegateProvider>,
-      )
-      return () => queueMicrotask(() => root.unmount())
-    }, t('edit'), t('teamTaskCompleted'))
-    return [surface]
-    // A locale change also refreshes labels inside CodeMirror widgets.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markdown, sessionId, cwd, path, openMarkdownFile, localeSig])
+  const hasRenderedMode = textEditor !== undefined
+  const renderedView = useRef<Compartment | null>(null)
+  const rendering = useFileMarkdownRendering(props, localeSig, hasRenderedMode)
+  const renderedExtensions = useMemo(() => textEditor && rendering
+    ? textEditor.extension(editorCodeMirror, rendering, t) : [], [textEditor, rendering])
+  const modeLabels = textEditor?.labels(t)
   const html = viewerId === 'html'
   /** Newline-delimited JSON: it has its own preview (one card per record) on
    *  top of the shared editable CodeMirror surface. */
@@ -334,9 +302,9 @@ export function TextEditor(props: FileViewerProps) {
     if (content === undefined) return
     const host = hostRef.current
     if (host === null) return
-    const language = markdown ? markdownLanguageSupport({ base: markdownLanguage }) : languageForPath(path)
+    const language = textEditor?.language?.(editorCodeMirror) ?? languageForPath(path)
     const renderMode = new Compartment()
-    markdownView.current = markdown ? renderMode : null
+    renderedView.current = hasRenderedMode ? renderMode : null
     const themeComp = new CmThemeCompartment()
     themeCompRef.current = themeComp
     const searchPhrases = new CmSearchPhrases()
@@ -353,7 +321,7 @@ export function TextEditor(props: FileViewerProps) {
         // The compartment carries all of it (hover blame included), so the
         // setting can flip it in place below.
         gitComp.of(gitGutterEnabled ? gitHost : null),
-        ...(markdown ? [renderMode.of(markdownViewExtensions)] : [lineNumbers()]),
+        ...(hasRenderedMode ? [renderMode.of(renderedExtensions)] : [lineNumbers()]),
         history(),
         EditorState.tabSize.of(2),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
@@ -390,7 +358,7 @@ export function TextEditor(props: FileViewerProps) {
         // selection anchors the floating "add to conversation" button above
         // its head. Scrolling (geometry/viewport change) or losing focus
         // hides it; typing collapses the selection and hides it too.
-        ...(viewerId === 'code' || viewerId === 'markdown' || viewerId === 'jsonl' ? [
+        ...(viewerId === 'code' || hasRenderedMode || viewerId === 'jsonl' ? [
           CodeMirrorView.updateListener.of((update) => {
             if (update.geometryChanged || update.viewportChanged) {
               selectionPopup.hide()
@@ -469,7 +437,7 @@ export function TextEditor(props: FileViewerProps) {
       themeCompRef.current = null
       searchPhrasesRef.current = null
       gitCompRef.current = null
-      markdownView.current = null
+      renderedView.current = null
       // The flash's clear timer must not fire against a destroyed view.
       if (flashTimerRef.current !== undefined) clearTimeout(flashTimerRef.current)
       flashTimerRef.current = undefined
@@ -478,7 +446,7 @@ export function TextEditor(props: FileViewerProps) {
     // tab's lifetime, and the dark flip is handled by the reconfigure
     // effect below (recreating the view here would drop the draft).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content, path, markdown])
+  }, [content, path, textEditor])
 
   /**
    * Put the edit-mode scroll position back after the view was disturbed (a
@@ -506,8 +474,8 @@ export function TextEditor(props: FileViewerProps) {
   // two edges that re-seat the tab body, and the edit surface has no reload to
   // hide behind (unlike the preview, which reloads deliberately).
   useLayoutEffect(() => {
-    if (mode === 'edit' || markdown) restoreEditScroll()
-  }, [saveState, gitKinds, markdown, mode])
+    if (mode === 'edit' || hasRenderedMode) restoreEditScroll()
+  }, [saveState, gitKinds, hasRenderedMode, mode])
 
   // Native sidebar tabs stay mounted while another tab is active. If a file
   // is opened while that host is hidden, CodeMirror can measure its viewport at
@@ -582,7 +550,7 @@ export function TextEditor(props: FileViewerProps) {
     // A markdown/html/jsonl file opens in a preview, which has no source lines
     // to put a cursor on. The reference asked for source, so land in the
     // editor; the key is NOT recorded yet, so the re-run after the flip jumps.
-    if ((markdown || html || jsonl) && mode === 'preview') {
+    if ((hasRenderedMode || html || jsonl) && mode === 'preview') {
       setMode('edit')
       return
     }
@@ -629,8 +597,7 @@ export function TextEditor(props: FileViewerProps) {
     // again would re-force a markdown/html file into the editor — the reader
     // could never click their way back to preview).
     props.onLineConsumed?.()
-    // The reveal reads the live view ref; `markdown`/`html` are derived from
-    // `viewerId`, which the view-creation effect already keys on.
+    // The reveal reads the live view ref rather than owning the view lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content, path, line, mode, props.onLineConsumed, props.lineEnd])
 
@@ -677,14 +644,14 @@ export function TextEditor(props: FileViewerProps) {
   useEffect(() => {
     selectionPopup.hide()
     const view = viewRef.current
-    const compartment = markdownView.current
+    const compartment = renderedView.current
     if (view && compartment) {
-      const extensions = mode === 'preview' ? markdownViewExtensions : [lineNumbers()]
+      const extensions = mode === 'preview' ? renderedExtensions : [lineNumbers()]
       view.dispatch({ effects: compartment.reconfigure(extensions) })
     }
     // The popup reads a live ref and does not need to resubscribe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, markdownViewExtensions])
+  }, [mode, renderedExtensions])
 
   const save = (): void => {
     const view = viewRef.current
@@ -795,7 +762,7 @@ export function TextEditor(props: FileViewerProps) {
    * a read-only paged preview has no editor to switch to, and the `code`
    * catch-all has no preview to switch to.
    */
-  const toggleable = !readOnly && (markdown || html || jsonl)
+  const toggleable = !readOnly && (hasRenderedMode || html || jsonl)
   /** A non-CodeMirror surface currently owns the pane (HTML render or
    *  the JSONL record list): the CodeMirror host stays mounted but hidden, so
    *  unsaved edits survive the round trip. */
@@ -823,7 +790,7 @@ export function TextEditor(props: FileViewerProps) {
       mode,
       dirty,
       editable,
-      ...(markdown ? { liveMarkdown: true } : {}),
+      ...(modeLabels === undefined ? {} : { editorModeLabels: modeLabels }),
       ...(readOnly ? { largeFile: true } : {}),
       saveState,
     }
@@ -870,14 +837,14 @@ export function TextEditor(props: FileViewerProps) {
               className={clsx(css.editorModeButton, mode === 'preview' && css.editorModeActive)}
               onClick={() => { setMode('preview') }}
             >
-              {t(markdown ? 'changesHtmlRender' : 'preview')}
+              {modeLabels?.preview ?? t('preview')}
             </button>
             <button
               type="button"
               className={clsx(css.editorModeButton, mode === 'edit' && css.editorModeActive)}
               onClick={() => { setMode('edit') }}
             >
-              {t(markdown ? 'changesMdRaw' : 'edit')}
+              {modeLabels?.edit ?? t('edit')}
             </button>
           </div>
         )}

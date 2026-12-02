@@ -13,6 +13,12 @@ import { SidebarRightTabs } from '../src/client/compat/sidebar-right-tabs.ts'
 import { createBetterSidebarService } from '../src/client/service.ts'
 import { createSidebarStore, stateLeafWithTab, togglePanel } from '../src/client/state.ts'
 
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+  interface SidebarRightTabParamsMap {
+    'mock-navigation': { readonly url: string }
+  }
+}
+
 const first = 'mock-first' as SessionId
 const second = 'mock-second' as SessionId
 
@@ -197,8 +203,8 @@ describe('sidebarRight', () => {
 
   it('retains navigation through split, float, dock and fullscreen commands', () => {
     const { right, tabs } = setup()
-    tabs.register(type('browser', { multiple: true }))
-    right.openTab('browser', { params: { url: 'https://example.test/' } })
+    tabs.register(type('mock-navigation', { multiple: true }))
+    right.openTab('mock-navigation', { params: { url: 'https://example.test/' } })
     const tab = right.active()!
     const occurrence = right.tabDomain.occurrence(first, tab)
     const pane = right.split()

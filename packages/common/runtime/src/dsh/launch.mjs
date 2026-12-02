@@ -227,8 +227,6 @@ export async function launchDsh(options, include) {
     // Keep the Web profile's ui-schedule enabled: Better Sidebar provides its right-Sidebar services.
     // One stuck tool must not hold a turn forever; waiting tools (questions, subagents, jobs) are exempt.
     { id: 'tools', config: { maxCallMs: 5 * 60_000 } },
-    // The Web profile ships the right-Sidebar Browser disabled; HeronAI opts in (iframe tabs, user-only, no model tools).
-    { id: 'ui-sidebar-browser', disabled: false },
     // The official campaign label replaces the provider-qualified product label.
     { id: 'ui-deepseek-model-label-1017', disabled: true },
     ...(options.branding ? [{ id: 'ui-brand-official', disabled: true }] : []),
@@ -242,6 +240,8 @@ export async function launchDsh(options, include) {
     { id: 'webserver', config: { host: '127.0.0.1', port: options.port } },
     // Better Sidebar supplies the right-Sidebar services for this profile.
     { id: 'ui-sidebar-right', disabled: true },
+    // The product composition supplies a native-only Browser tab for desktop hosts.
+    { id: 'ui-sidebar-browser', disabled: true },
     { id: 'session-log-deepseek', disabled: true },
     { id: 'session-telemetry-otel', disabled: true },
     { id: 'plugin-package-inventory-deepseek', disabled: true },

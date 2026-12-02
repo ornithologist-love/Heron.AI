@@ -11,9 +11,12 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
-import { MarkdownDocument, type MarkdownHtmlMedia } from '../src/client/MarkdownHtml.tsx'
-import { analyzeMarkdownHtml } from '../src/client/markdown-html.ts'
+import { MarkdownDocument } from '../../markdown-editor/src/MarkdownHtml.tsx'
+import { analyzeMarkdownHtml } from '../../markdown-editor/src/markdown-html.ts'
 import { createMarkdownPathImages } from '../src/client/markdown-images.ts'
+import { fileMarkdownRendering, markdownFences } from '../src/client/file-markdown-rendering.tsx'
+
+type MarkdownHtmlMedia = Parameters<typeof fileMarkdownRendering>[0]
 
 // The act() environment flag (React 18.2 reads it before flushing effects).
 import { setupReactAct } from './test-utils.ts'
@@ -54,9 +57,8 @@ async function renderDocument(
   }
   await act(async () => {
     root.render(createElement(MarkdownDocument, {
-      info: analyzeMarkdownHtml(text),
-      media: mediaWithImages,
-      codeLabels,
+      info: analyzeMarkdownHtml(text, markdownFences),
+      media: fileMarkdownRendering(mediaWithImages, codeLabels),
     }))
     // Let the MutationObserver's queued inline pass settle inside the act scope.
     await new Promise((resolve) => { setTimeout(resolve, 0) })

@@ -48,7 +48,10 @@ public sealed partial class AiProductView : UserControl
         _runtime = runtime;
         _view = view;
         _manageBrowserVisibility = manageBrowserVisibility;
-        Content = _browser;
+        _browserSurface.Children.Add(_browser);
+        _browserSurface.Children.Add(_nativeBrowserLayer);
+        _nativeBrowserLayer.SizeChanged += (_, _) => UpdateNativeBrowserLayout();
+        Content = _browserSurface;
         _browser.EnvironmentRequested += OnEnvironmentRequested;
         _browser.NewWindowRequested += OnNewWindowRequested;
         _browser.WebMessageReceived += OnWebMessageReceived;
@@ -69,16 +72,24 @@ public sealed partial class AiProductView : UserControl
 
     private void SetOwnerWindow(Window? window)
     {
-        if (_ownerWindow != null) _ownerWindow.PropertyChanged -= OnOwnerWindowPropertyChanged;
+        if (_ownerWindow != null)
+        {
+            _ownerWindow.PropertyChanged -= OnOwnerWindowPropertyChanged;
+            _ownerWindow.ScalingChanged -= OnNativeBrowserScalingChanged;
+            _ownerWindow.PositionChanged -= OnNativeBrowserWindowMoved;
+        }
         foreach (var ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnVisibilityPropertyChanged;
         _visibilityAncestors.Clear();
         _ownerWindow = window;
         if (_ownerWindow != null)
         {
             _ownerWindow.PropertyChanged += OnOwnerWindowPropertyChanged;
+            _ownerWindow.ScalingChanged += OnNativeBrowserScalingChanged;
+            _ownerWindow.PositionChanged += OnNativeBrowserWindowMoved;
             _visibilityAncestors.AddRange(_browser.GetVisualAncestors());
             foreach (var ancestor in _visibilityAncestors) ancestor.PropertyChanged += OnVisibilityPropertyChanged;
         }
+        else ClearNativeBrowserTabs();
         UpdateMemoryUsageTarget();
         UpdateBrowserLifetime();
     }
@@ -87,6 +98,7 @@ public sealed partial class AiProductView : UserControl
     {
         if (args.Property == IsVisibleProperty)
         {
+            UpdateNativeBrowserLayout();
             UpdateMemoryUsageTarget();
             UpdateBrowserLifetime();
         }
@@ -94,6 +106,8 @@ public sealed partial class AiProductView : UserControl
 
     private void OnOwnerWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
+        if (args.Property == Window.IsActiveProperty || args.Property == Window.WindowStateProperty || args.Property == IsVisibleProperty)
+            UpdateNativeBrowserLayout();
         if (args.Property == Window.WindowStateProperty || args.Property == IsVisibleProperty)
         {
             UpdateMemoryUsageTarget();
@@ -207,6 +221,7 @@ public sealed partial class AiProductView : UserControl
             var browser = await _windowsBrowserReady.Task.WaitAsync(TimeSpan.FromSeconds(30));
             if (_disposed) return;
             if (browser != null) await AiWebViewAuthentication.PrepareAsync(browser, uri, _runtime.Logger);
+            if (browser != null) await PrepareNativeBrowserBridgeAsync(browser, uri);
             if (_inputDiagnostics != null) await _inputDiagnostics.PrepareAsync();
         }
         if (!_disposed) _browser.Navigate(uri);
@@ -304,6 +319,7 @@ public sealed partial class AiProductView : UserControl
 
     private void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs args)
     {
+        ClearNativeBrowserTabs();
         if (IsReady || HasLoadFailed) BeginLoading();
         _navigationAt = _startupClock.ElapsedMilliseconds;
         _hasNavigation = true;
@@ -347,6 +363,7 @@ public sealed partial class AiProductView : UserControl
             UpdateMemoryUsageTarget();
             _windowsBrowser.NavigationCompleted += OnWindowsNavigationCompleted;
             _windowsBrowser.NewWindowRequested += OnWindowsNewWindowRequested;
+            _windowsBrowser.WebMessageReceived += OnNativeBrowserMessage;
             _inputDiagnostics = new AiWebViewInputDiagnostics(_windowsBrowser, _browser, _runtime.Logger, _viewId, _view ?? "workspace");
             _windowsBrowserReady.TrySetResult(_windowsBrowser);
         }
@@ -400,6 +417,9 @@ public sealed partial class AiProductView : UserControl
         _windowsZoom = null;
         _initialZoomApplied = false;
         var browser = _windowsBrowser;
+        ClearNativeBrowserTabs();
+        _nativeBrowserOrigin = null;
+        _nativeBrowserScriptId = null;
         _windowsBrowser = null;
         _memoryUsageTarget = null;
         if (_disposed) _windowsBrowserReady.TrySetCanceled();
@@ -413,6 +433,7 @@ public sealed partial class AiProductView : UserControl
         {
             browser.NavigationCompleted -= OnWindowsNavigationCompleted;
             browser.NewWindowRequested -= OnWindowsNewWindowRequested;
+            if (OperatingSystem.IsWindows()) browser.WebMessageReceived -= OnNativeBrowserMessage;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { }
     }

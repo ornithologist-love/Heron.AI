@@ -19,6 +19,26 @@
       "vendorBaseCommit": "582274fcfc7d7992652d6f72c4d522fb4c884786",
       "license": "packages/common/docking/LICENSE",
       "directory": "packages/common/docking"
+    },
+    "@common/markdown-editor": {
+      "repository": "https://github.com/omdsh-dev/DSH-better-sidebar.git",
+      "remote": "upstream",
+      "branch": "main",
+      "upstreamTag": "v0.33.0",
+      "upstreamCommit": "0f4b87c49dc6ae4aef7371be0a78f9d277a7b4e0",
+      "vendorBaseCommit": "582274fcfc7d7992652d6f72c4d522fb4c884786",
+      "license": "packages/common/markdown-editor/LICENSE",
+      "directory": "packages/common/markdown-editor"
+    },
+    "@common/browser": {
+      "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+      "remote": "upstream",
+      "branch": "master",
+      "upstreamTag": "dsh-v0.2.2-rc.5",
+      "upstreamCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
+      "vendorBaseCommit": "5c81e8fd9f99868d4b1a425755fcea5e96fdf537",
+      "license": "packages/common/browser/LICENSE",
+      "directory": "packages/common/browser"
     }
   },
   "delivery": "git-submodules-and-vendored-sources"

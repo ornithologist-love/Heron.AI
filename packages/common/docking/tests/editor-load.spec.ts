@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { decodeHead, isDirectoryReadError, planFirstMatch, planFsReadOutcome } from '../src/client/editor-load.ts'
 import type { FileViewerDescriptor } from '../src/client/service.ts'
 
-const viewer = (over: Partial<FileViewerDescriptor>): FileViewerDescriptor => ({
+type ComponentViewer = Extract<FileViewerDescriptor, { component: unknown }>
+
+const viewer = (over: Partial<ComponentViewer>): ComponentViewer => ({
   id: 'v',
   exts: [],
   fetchStrategy: 'fsRead',

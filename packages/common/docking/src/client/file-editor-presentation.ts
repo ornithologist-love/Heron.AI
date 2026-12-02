@@ -1,0 +1,42 @@
+import type { Extension } from '@codemirror/state'
+import type { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ComponentProps, ReactNode } from 'react'
+import type { t } from './locales.ts'
+
+/** Values from the same CodeMirror instance that owns the document. */
+export interface FileEditorCodeMirror {
+  StateEffect: typeof import('@codemirror/state').StateEffect
+  StateField: typeof import('@codemirror/state').StateField
+  Decoration: typeof import('@codemirror/view').Decoration
+  EditorView: typeof import('@codemirror/view').EditorView
+  ViewPlugin: typeof import('@codemirror/view').ViewPlugin
+  WidgetType: typeof import('@codemirror/view').WidgetType
+  syntaxTree: typeof import('@codemirror/language').syntaxTree
+  markdownLanguage: () => Extension
+}
+
+export type MarkdownEditorBlock = 'table' | 'mermaid' | 'math' | 'image' | 'html' | 'code'
+
+/** The plain and Mermaid readers shared with task notes and diffs. */
+export interface FileMarkdownRendering {
+  rewriteLinks: (text: string) => string
+  resolveMedia: (src: string) => string
+  textProps: (text: string) => ComponentProps<typeof MarkdownText>
+  renderMermaid: (text: string) => ReactNode
+  hasMermaid: (text: string) => boolean
+  openFile: (destination: string, options?: { line?: number }) => void
+  fences: MarkdownFenceSyntax
+}
+
+export interface MarkdownFenceSyntax {
+  open: RegExp
+  close: RegExp
+  info: (rest: string, fence: string) => string | null
+}
+
+/** An alternate presentation of the same editable text and undo history. */
+export interface FileEditorPresentation {
+  language?: (codeMirror: FileEditorCodeMirror) => Extension
+  labels: (translate: typeof t) => { preview: string; edit: string }
+  extension: (codeMirror: FileEditorCodeMirror, rendering: FileMarkdownRendering, translate: typeof t) => Extension
+}

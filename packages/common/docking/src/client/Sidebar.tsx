@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
-import type { PaneId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { IconPanelLeftOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '../context-types.ts'
 import { referenceInChat as referenceInChatShared } from './reference-in-chat.ts'
@@ -24,7 +23,6 @@ import {
   type DropZone, type PanelSide, type SidebarState, type SidebarStore, type SidebarTab,
 } from './state.ts'
 import { bySide, fitPanelSizes, panelIsEmpty, panelSizeLimit } from './dock/panel-state.ts'
-import { firstPane } from './dock/dock-tree.ts'
 import type { WorkbenchActions } from './split-pane.tsx'
 import { FloatingDockWindow } from './dock/FloatingDockWindow.tsx'
 import { Panel } from './dock/Panel.tsx'
@@ -33,7 +31,7 @@ import { NATIVE_TAB_TYPE } from './dock/layout-persistence.ts'
 import { TabLifecycleHost } from './dock/TabLifecycleHost.tsx'
 import { useViewportSize } from './breakpoints.ts'
 import { CORNER_AXIS, panelPlacement, panelPushSize, panelPushSizes, type ColumnGeometry } from './layout-push.ts'
-import { TabContent, browserTabOptionId, buildNewTabOptions } from './sidebar/TabContent.tsx'
+import { TabContent, buildNewTabOptions } from './sidebar/TabContent.tsx'
 import { flushDraftBackups } from './editor-draft-backup.ts'
 import { confirmDiscardDraft, dirtyCount, editorDirtyRevision, subscribeEditorDirty } from './editor-dirty.ts'
 import { createOpenInApp } from './open-in-app.ts'
@@ -217,13 +215,9 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   }, [current, sessionId, workspacePath, store])
   const shellScope = useSessionScope(sessionId, cwd)
 
-  const browserTab = useSyncExternalStore(
-    useCallback((callback: () => void) => nativeTabs?.tabs.subscribe(callback) ?? (() => {}), [nativeTabs]),
-    useCallback(() => nativeTabs?.tabs.get('browser'), [nativeTabs]),
-  )
   const newTabOptions = useMemo(
-    () => (state === undefined || shellScope === undefined ? [] : buildNewTabOptions(state, ctx, shellScope, browserTab)),
-    [state, ctx, shellScope, browserTab],
+    () => (state === undefined || shellScope === undefined ? [] : buildNewTabOptions(state, ctx, shellScope)),
+    [state, ctx, shellScope, tabsVersion, localeRevision, betterLocaleActive],
   )
 
   const { subagentJumpRef } = useHostFeeds({ ctx, store, sessionList, sessionId })
@@ -424,16 +418,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     return <div data-dsh-panel-host {...osFileDragShield} />
   }
 
-  const openBrowser = (paneId?: string): void => {
-    if (browserTab === undefined) return
-    nativeTabs?.right.openTab('browser', paneId === undefined ? undefined : { paneId: paneId as PaneId })
-  }
-
   const onNewTabForSide = (side: PanelSide) => (optionId: string, paneId?: string): void => {
-    if (optionId === browserTabOptionId) {
-      openBrowser(paneId ?? firstPane(state.panels[side].tree).id)
-      return
-    }
     const service = ctx.get('betterSidebar')
     const descriptor = service?.getTab(optionId)
     if (service === undefined || descriptor === undefined) return
@@ -445,10 +430,6 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   }
 
   const onNewTabForFloat = (optionId: string, paneId?: string): void => {
-    if (optionId === browserTabOptionId) {
-      openBrowser(paneId)
-      return
-    }
     const service = ctx.get('betterSidebar')
     const descriptor = service?.getTab(optionId)
     if (service === undefined || descriptor === undefined) return

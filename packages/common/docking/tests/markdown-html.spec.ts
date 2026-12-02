@@ -7,11 +7,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   analyzeHtmlSegment,
-  analyzeMarkdownHtml,
+  analyzeMarkdownHtml as analyzeWithFences,
   collectReferenceDefinitions,
-  splitHtmlBlocks,
+  splitHtmlBlocks as splitWithFences,
   type HtmlPart,
-} from '../src/client/markdown-html.ts'
+} from '../../markdown-editor/src/markdown-html.ts'
+import { markdownFences } from '../src/client/file-markdown-rendering.tsx'
+
+const analyzeMarkdownHtml = (text: string) => analyzeWithFences(text, markdownFences)
+const splitHtmlBlocks = (text: string) => splitWithFences(text, markdownFences)
 
 /** Structural view of parts: html parts as [html <text>], opens/closes by kind. */
 function shape(parts: readonly HtmlPart[]): string[] {

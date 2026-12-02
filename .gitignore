@@ -7,6 +7,8 @@ heron-ai-fork.json
 /data/
 /packages/common/mcp-manager/lib/
 /packages/common/skill-manager/lib/
+/packages/common/markdown-editor/lib/
+/packages/common/browser/lib/
 /packages/dsh/packages/client/file-upload/dist/
 bin/
 obj/

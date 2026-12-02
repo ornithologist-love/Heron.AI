@@ -90,6 +90,7 @@ export type {
   FileFetchStrategy,
   ExternalWorkspacePreset,
 } from './client/service.ts'
+export type { FileEditorCodeMirror, FileEditorPresentation, FileMarkdownRendering, MarkdownEditorBlock, MarkdownFenceSyntax } from './client/file-editor-presentation.ts'
 // The archive disposition helper is exercised directly by the archive specs:
 // the RFC 5987 header shape is its own contract, testable without a mount.
 export { contentDispositionOf } from './archive-route.ts'

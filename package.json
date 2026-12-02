@@ -110,6 +110,8 @@
     "@deepseek-ai/dsh-client-ui-deliverables": "workspace:*",
     "@common/toolbar": "workspace:*",
     "@common/capabilities": "workspace:*",
+    "@common/browser": "workspace:*",
+    "@common/markdown-editor": "workspace:*",
     "dsh-google-connector": "workspace:*",
     "@deepseek-ai/dsh-mcp-client": "workspace:*",
     "@deepseek-ai/dsh-sandbox": "workspace:*",

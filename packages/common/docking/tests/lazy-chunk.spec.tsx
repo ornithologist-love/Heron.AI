@@ -17,6 +17,7 @@ import { builtinTabs } from '../src/client/builtins/tabs.tsx'
 import { builtinViewers } from '../src/client/builtins/viewers.tsx'
 import { registerChunkForTests, resetChunks } from '../src/client/chunk-loader.ts'
 import { lazyChunkComponent } from '../src/client/lazy-chunk.tsx'
+import { LazyTextEditor } from '../src/client/lazy-text-editor.tsx'
 import type { FileViewerProps, TabComponentProps } from '../src/client/service.ts'
 import type { Context } from '../src/context-types.ts'
 import css from '../src/client/sidebar.module.css'
@@ -84,12 +85,12 @@ describe('lazyChunkComponent', () => {
 describe('built-in descriptor contract (render-prop functions)', () => {
   it('every heavy built-in viewer component is callable as a plain function without a chunk (returns an element)', () => {
     const viewers = builtinViewers()
-    for (const id of ['markdown', 'html', 'code']) {
+    for (const id of ['html', 'code']) {
       const descriptor = viewers.find(viewer => viewer.id === id)
       expect(descriptor, id).toBeDefined()
       // No chunk registered: calling must not throw — it returns the lazy
       // element (the loading placeholder renders once mounted).
-      expect(() => descriptor!.component({} as FileViewerProps), id).not.toThrow()
+      expect(() => descriptor!.component!({} as FileViewerProps), id).not.toThrow()
     }
   })
 
@@ -108,7 +109,7 @@ describe('built-in descriptor contract (render-prop functions)', () => {
     // load fails and the wrapper must degrade gracefully, never throw.
     const viewers = builtinViewers()
     const code = viewers.find(viewer => viewer.id === 'code')!
-    const { container, unmount } = renderRoot(createElement(code.component, {} as FileViewerProps))
+    const { container, unmount } = renderRoot(createElement(code.component!, {} as FileViewerProps))
     await act(async () => {})
     expect(container.querySelector(`.${css.editorError}`)).not.toBeNull()
     expect(container.querySelector('button')).not.toBeNull()
@@ -117,10 +118,7 @@ describe('built-in descriptor contract (render-prop functions)', () => {
 
   it('a registered chunk makes the built-in viewer render through the real descriptor path', async () => {
     registerChunkForTests('editor', async () => ({ TextEditor: Marker }))
-    const viewers = builtinViewers()
-    const markdown = viewers.find(viewer => viewer.id === 'markdown')!
-    // EditorHost renders viewer components via createElement(component, props).
-    const { container, unmount } = renderRoot(createElement(markdown.component, {
+    const { container, unmount } = renderRoot(createElement(LazyTextEditor, {
       ctx: {},
       store: undefined,
       scope: { sessionId: 's1', cwd: '/p' },
@@ -139,7 +137,6 @@ describe('built-in descriptor contract (render-prop functions)', () => {
       calls += 1
       return { TextEditor: Marker }
     })
-    const markdown = builtinViewers().find(viewer => viewer.id === 'markdown')!
     const props = {
       ctx: {},
       store: undefined,
@@ -148,11 +145,11 @@ describe('built-in descriptor contract (render-prop functions)', () => {
       title: 'a.md',
       viewerId: 'markdown',
     } as unknown as FileViewerProps
-    const { container: first, unmount: unmountFirst } = renderRoot(createElement(markdown.component, props))
+    const { container: first, unmount: unmountFirst } = renderRoot(createElement(LazyTextEditor, props))
     await act(async () => {})
     expect(first.querySelector('[data-testid="chunk-rendered"]')).not.toBeNull()
     unmountFirst()
-    const { container: second, unmount: unmountSecond } = renderRoot(createElement(markdown.component, props))
+    const { container: second, unmount: unmountSecond } = renderRoot(createElement(LazyTextEditor, props))
     await act(async () => {})
     expect(second.querySelector('[data-testid="chunk-rendered"]')).not.toBeNull()
     unmountSecond()

@@ -11,6 +11,8 @@ covers: [config/upstreams.json, config/dsh-artifacts.lock.json, scripts/dsh-arti
 | --- | --- | --- |
 | `packages/dsh` | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) `dsh-v0.2.2-rc.5`，`9c2670d3bce5275e0d1610272958121af87787bb` | Git 子模块。父仓 Gitlink 固定叠加通用修改后的实际提交。 |
 | `packages/common/docking` | [Better Sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) `v0.33.0`，`0f4b87c49dc6ae4aef7371be0a78f9d277a7b4e0` | 从本地 fork 提交 `582274fcfc7d7992652d6f72c4d522fb4c884786` 导入，随后随 Heron.AI 源码维护。 |
+| `packages/common/markdown-editor` | 与工作台相同的 Better Sidebar 基线 | 从同一 fork 提交 `582274fcfc7d7992652d6f72c4d522fb4c884786` 拆出，随后随 Heron.AI 源码维护。 |
+| `packages/common/browser` | 与上表相同的 DeepSeek Harness 基线 | 从叠加原生浏览器补丁的 DSH 提交 `5c81e8fd9f99868d4b1a425755fcea5e96fdf537` 迁出，随后随 Heron.AI 源码维护。 |
 
 `packages/common/mcp-manager` 源自 [MCP Manager](https://github.com/Nichts0v0/dsh-mcp-manager) 的 `335f797c30b9c3880d997c27343c609c8019f040`，`packages/common/skill-manager` 源自 [Skill Manager](https://github.com/AKS1st/dsh-skill-manager) 的 `fb452031031ea50a3287292d22b54e765d1039dc`。两者随 Heron.AI 源码维护。上游来源与许可证路径记录在 `config/upstreams.json`。
 

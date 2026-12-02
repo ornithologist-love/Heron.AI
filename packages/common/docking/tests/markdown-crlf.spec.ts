@@ -25,15 +25,19 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  analyzeMarkdownHtml,
-  splitHtmlBlocks,
+  analyzeMarkdownHtml as analyzeWithFences,
+  splitHtmlBlocks as splitWithFences,
   type AnalyzedMarkdownHtml,
   type MdHtmlSegment,
-} from '../src/client/markdown-html.ts'
+} from '../../markdown-editor/src/markdown-html.ts'
+import { markdownFences } from '../src/client/file-markdown-rendering.tsx'
 import { splitMermaidBlocks, type MdBlock } from '../src/client/mermaid-blocks.ts'
 import { maskCodeRegions } from '../src/client/markdown-code.ts'
 import { rewriteLocalMarkdownLinks } from '../src/client/markdown-navigation.ts'
 import type { SessionScope } from '../src/client/api.ts'
+
+const analyzeMarkdownHtml = (text: string) => analyzeWithFences(text, markdownFences)
+const splitHtmlBlocks = (text: string) => splitWithFences(text, markdownFences)
 
 /** One document, both spellings — every case below compares the two. */
 const LF = [

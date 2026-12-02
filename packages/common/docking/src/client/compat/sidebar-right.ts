@@ -17,17 +17,14 @@ import {
 } from '../state.ts'
 import type { SidebarRightTabs } from './sidebar-right-tabs.ts'
 
-// The host augments these maps in the preview and browser plugins.
+// The host augments this map in the preview plugin.
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightResourceParamsMap {
     file: { readonly line?: number }
   }
-  interface SidebarRightTabParamsMap {
-    browser: { readonly url?: string }
-  }
 }
 
-type FileCommands = Pick<BetterSidebarService, 'openFile' | 'closeTab'>
+type DockCommands = Pick<BetterSidebarService, 'openFile' | 'closeTab'> & Partial<Pick<BetterSidebarService, 'openTab'>>
 
 interface OpenRecord {
   readonly tab: TabRecord
@@ -95,7 +92,7 @@ export class SidebarRight implements ISidebarRight {
 
   constructor(
     private readonly types: SidebarRightTabs,
-    private readonly files: FileCommands,
+    private readonly files: DockCommands,
     private readonly store: SidebarStore,
     private readonly fileBase: (sessionId: SessionId) => string | undefined = () => undefined,
     private readonly pinResource?: (address: string, signal: AbortSignal) => void,
@@ -177,6 +174,21 @@ export class SidebarRight implements ISidebarRight {
   }
 
   openTabIn<K extends string>(sessionId: SessionId, kind: K, options: SidebarRightOpenTabOptions<K> = {}): void {
+    const explicit = this.types.explicitTab(kind)
+    if (explicit !== undefined) {
+      if (!explicit.enabled || this.files.openTab === undefined) return
+      const params: unknown = options.params
+      const url = params && typeof params === 'object' && 'url' in params && typeof params.url === 'string'
+        ? params.url : undefined
+      const replaced = options.replaceTab === undefined ? undefined
+        : this.sessions.get(sessionId)?.tabs.get(options.replaceTab)
+      const paneId = this.location(sessionId, replaced)?.leaf.id ?? options.paneId
+      const placement = paneId !== undefined || options.preferNewPane === true
+        ? { paneId, preferNewPane: replaced === undefined && options.preferNewPane } : undefined
+      this.files.openTab({ type: explicit.definition.kind, url, target: 'right' }, { sessionId }, placement)
+      if (replaced !== undefined) this.closeIn(sessionId, replaced.tab.id)
+      return
+    }
     const definition = this.types.get(kind)
     const address = definition?.multiple ? `sidebar://${kind}/${freshId()}` : `sidebar://${kind}`
     this.place(sessionId, { kind, contentId: address, title: definition?.title(address) ?? kind }, options, options.params)

@@ -56,7 +56,7 @@ import {
   useEditorGitGutter,
   type GitLineKind,
 } from '../src/client/editor-git-gutter.ts'
-import { TextEditor } from '../src/client/TextEditor.tsx'
+import { TextEditor } from './markdown-editor-fixture.tsx'
 import { attachLocale } from '../src/client/locales.ts'
 import { invalidateGitStatus } from '../src/client/ui/git-status.ts'
 import { createSidebarStore } from '../src/client/state.ts'

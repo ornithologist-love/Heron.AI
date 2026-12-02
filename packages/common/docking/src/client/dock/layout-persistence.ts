@@ -164,15 +164,15 @@ export function normalizeWorkspaceKey(workspaceIdOrCwd: string | undefined): str
 export const NATIVE_TAB_TYPE = 'native-slot'
 
 /** Session-owned and ephemeral tabs stay out of the shared workspace layout. */
-export function isSessionOnlyTab(tab: Pick<SidebarTab, 'type'>): boolean {
-  return tab.type === 'sidechat' || tab.type === 'diff' || tab.type === NATIVE_TAB_TYPE
+export function isSessionOnlyTab(tab: Pick<SidebarTab, 'type' | 'sessionOnly'>): boolean {
+  return tab.sessionOnly === true || tab.type === 'sidechat' || tab.type === 'diff' || tab.type === NATIVE_TAB_TYPE
 }
 
 /** Strip session-only tabs from a DockTree, reclaiming any split pane emptied by stripping. */
-function stripSessionTabsFromTree(node: DockTreeNode): DockTreeNode {
+function stripTabsFromTree(node: DockTreeNode, shouldStrip: (tab: SidebarTab) => boolean): DockTreeNode {
   let next = node
   for (const pane of allPanes(node)) {
-    const kept = pane.tabs.filter(tab => !isSessionOnlyTab(tab))
+    const kept = pane.tabs.filter(tab => !shouldStrip(tab))
     if (kept.length === pane.tabs.length) continue
     next = mapPane(next, pane.id, (leaf) => {
       leaf.tabs = kept
@@ -187,6 +187,16 @@ function stripSessionTabsFromTree(node: DockTreeNode): DockTreeNode {
   return next
 }
 
+/** Keep explicitly session-only plugin tabs in memory, including when a session is cached. */
+export function sessionLayoutForStorage(state: SidebarState): SidebarState {
+  const strip = (tree: DockTreeNode): DockTreeNode => stripTabsFromTree(tree, tab => tab.sessionOnly === true)
+  return {
+    ...state,
+    panels: bySide(side => ({ ...state.panels[side], tree: strip(state.panels[side].tree) })),
+    floats: state.floats.map(win => ({ ...win, tree: strip(win.tree) }))
+      .filter(win => allPanes(win.tree).some(pane => pane.tabs.length > 0)),
+  }
+}
 /** Collect all session-only tabs from a SidebarState along with their hosting panel side. */
 export function extractSessionOnlyTabs(state: SidebarState): Array<{ side: PanelSide; tab: SidebarTab }> {
   const result: Array<{ side: PanelSide; tab: SidebarTab }> = []
@@ -221,11 +231,11 @@ export function extractWorkspaceLayout(state: SidebarState, presetId?: string): 
     side,
     open: state.panels[side].open,
     size: state.panels[side].size,
-    tree: stripSessionTabsFromTree(state.panels[side].tree),
+    tree: stripTabsFromTree(state.panels[side].tree, isSessionOnlyTab),
   }))
   const floats: PersistedFloatingWindow[] = []
   for (const win of state.floats) {
-    const stripped = stripSessionTabsFromTree(win.tree)
+    const stripped = stripTabsFromTree(win.tree, isSessionOnlyTab)
     if (allPanes(stripped).every(pane => pane.tabs.length === 0)) continue
     floats.push({ ...win, tree: stripped })
   }
@@ -562,7 +572,7 @@ export function sanitizeLayoutDoc(
           side,
           open: rawSide.open === true,
           size: clampPanelSize(side, size, viewport),
-          tree: stripSessionTabsFromTree(tree),
+          tree: stripTabsFromTree(tree, isSessionOnlyTab),
         }
       })
       for (const retired of Object.keys(RETIRED_PANEL_SIDES) as Array<keyof typeof RETIRED_PANEL_SIDES>) {
@@ -572,7 +582,7 @@ export function sanitizeLayoutDoc(
         const retiredTree = rawSide === undefined ? undefined : sanitizeTree(rawSide.tree)
         if (retiredTree === undefined) continue
         const side = RETIRED_PANEL_SIDES[retired]
-        panels[side] = foldRetiredTabs(panels[side], allPanes(stripSessionTabsFromTree(retiredTree)).flatMap(pane => pane.tabs),
+        panels[side] = foldRetiredTabs(panels[side], allPanes(stripTabsFromTree(retiredTree, isSessionOnlyTab)).flatMap(pane => pane.tabs),
           rawSide?.open === true)
       }
       const floats: PersistedFloatingWindow[] = []
@@ -582,7 +592,7 @@ export function sanitizeLayoutDoc(
           const f = rawFloat as Record<string, unknown>
           const rawTree = sanitizeTree(f.tree)
           if (rawTree === undefined) continue
-          const tree = stripSessionTabsFromTree(rawTree)
+          const tree = stripTabsFromTree(rawTree, isSessionOnlyTab)
           if (allPanes(tree).every(pane => pane.tabs.length === 0)) continue
           const bounds = clampFloatBounds({
             x: typeof f.x === 'number' && Number.isFinite(f.x) ? f.x : 120,

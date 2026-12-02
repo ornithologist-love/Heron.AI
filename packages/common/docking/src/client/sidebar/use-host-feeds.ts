@@ -160,7 +160,7 @@ export function useHostFeeds(feeds: {
    * The host pushes one JSON request per open; the sidebar routes it to the
    * registered plugin tab or matching built-in tab: a file opens in the editor (per-path dedupe), a
    * folder opens a file window whose tree is rooted at the folder
-   * (`meta.dir`), and a URL opens in DSH's own browser tab type. The effect
+   * (`meta.dir`), and a URL opens in the first enabled tab that accepts explicit URL opens. The effect
    * owns the connection for as long as the session is shown: an application
    * heartbeat keeps an idle socket alive past a load balancer's idle/send
    * timeout, and a dropped socket reconnects forever with a bounded
@@ -226,14 +226,9 @@ export function useHostFeeds(feeds: {
           if (request.source !== 'plugin' && store.getPrefs().agentOpenTools !== true) return
           const title = typeof request.title === 'string' && request.title !== '' ? request.title : undefined
           if (request.kind === 'url') {
-            // DSH's own browser tab type (absent from the plugin's registry
-            // since 0.20.0); an unregistered kind throws, so the agent-open
-            // path degrades to doing nothing rather than breaking the push.
-            try {
-              ctx.get('sidebarRight')?.openTab('browser', { params: { url: request.target } })
-            } catch {
-              // Host without a browser tab type: nothing to open into.
-            }
+            const sidebar = ctx.get('betterSidebar')
+            const descriptor = sidebar?.getTabs().find(tab => tab.explicitUrl && sidebar.isTabEnabled(tab.id))
+            if (descriptor !== undefined) sidebar?.openTab({ type: descriptor.id, url: request.target, title, target: 'right' }, scope)
           } else if (request.kind === 'folder') {
             ctx.get('betterSidebar')?.openTab({
               type: 'editor',

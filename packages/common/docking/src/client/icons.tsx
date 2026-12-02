@@ -31,14 +31,6 @@ export const IconUploadOutline16 = ({ size = 16, className }: IconProps) => (
 
 // ── File-viewer inventory glyphs (Side card settings page) ────────────────
 
-/** Markdown viewer glyph: the classic "M with a down arrow" badge. */
-export const IconMarkdownOutline16 = ({ size = 16, className }: IconProps) => (
-  <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M4 10.5V5.5l2 2.5 2-2.5v5M9.5 10.5v-5l2 2.5 2-2.5v5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-)
-
 /** HTML viewer glyph: a document frame with a "‹/›" tag pair. */
 export const IconHtmlOutline16 = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">

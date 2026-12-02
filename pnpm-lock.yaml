@@ -40,9 +40,15 @@ importers:
       '@common/brand':
         specifier: workspace:*
         version: link:packages/common/brand
+      '@common/browser':
+        specifier: workspace:*
+        version: link:packages/common/browser
       '@common/capabilities':
         specifier: workspace:*
         version: link:packages/common/capabilities
+      '@common/markdown-editor':
+        specifier: workspace:*
+        version: link:packages/common/markdown-editor
       '@common/runtime':
         specifier: workspace:*
         version: link:packages/common/runtime
@@ -229,6 +235,33 @@ importers:
         specifier: link:../../dsh/vendor/schemastery
         version: link:../../dsh/vendor/schemastery
 
+  packages/common/browser:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../dsh/vendor/cordis
+        version: link:../../dsh/vendor/cordis
+      '@deepseek-ai/dsh-client-locale':
+        specifier: 0.2.2-rc.5
+        version: link:../../dsh/packages/client/locale
+      '@deepseek-ai/dsh-client-shortcuts':
+        specifier: 0.2.2-rc.5
+        version: link:../../dsh/packages/client/shortcuts
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: link:../../dsh/packages/client/ui-primitives
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: link:../../dsh/packages/client/ui-slots
+      '@types/react':
+        specifier: 18.3.1
+        version: 18.3.1
+      dsh-better-sidebar:
+        specifier: workspace:*
+        version: link:../docking
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+
   packages/common/capabilities:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -236,6 +269,30 @@ importers:
         version: link:../../dsh/vendor/schemastery
 
   packages/common/google-connector: {}
+
+  packages/common/markdown-editor:
+    devDependencies:
+      '@codemirror/state':
+        specifier: ^6.7.1
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: ^6.43.8
+        version: 6.43.15
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../dsh/packages/client/ui-primitives
+      dompurify:
+        specifier: ^3.4.1
+        version: 3.4.17
+      dsh-better-sidebar:
+        specifier: workspace:*
+        version: link:../docking
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
 
   packages/common/mcp-manager:
     dependencies:
@@ -288,9 +345,15 @@ importers:
       '@common/brand':
         specifier: workspace:*
         version: link:../brand
+      '@common/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@common/capabilities':
         specifier: workspace:*
         version: link:../capabilities
+      '@common/markdown-editor':
+        specifier: workspace:*
+        version: link:../markdown-editor
       '@common/toolbar':
         specifier: workspace:*
         version: link:../toolbar

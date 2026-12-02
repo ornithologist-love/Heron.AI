@@ -19,7 +19,7 @@
  * way GitHub's linear HTML output nests.
  */
 
-import { CLOSE_FENCE_RE, OPEN_FENCE_RE, fenceInfo } from './mermaid-blocks.ts'
+import type { MarkdownFenceSyntax } from 'dsh-better-sidebar'
 
 /** A run of raw HTML lines lifted out of the markdown stream. */
 export interface HtmlSegment {
@@ -204,7 +204,7 @@ export function analyzeHtmlSegment(source: string): HtmlSegmentShape {
  * terminate HTML runs and are dropped between segments (they carry no markdown
  * semantics the preview needs); everything else stays byte-identical.
  */
-export function splitHtmlBlocks(text: string): MdHtmlSegment[] {
+export function splitHtmlBlocks(text: string, fences: MarkdownFenceSyntax): MdHtmlSegment[] {
   if (text === '') return []
   const lines = text.split('\n')
   const segments: MdHtmlSegment[] = []
@@ -240,18 +240,18 @@ export function splitHtmlBlocks(text: string): MdHtmlSegment[] {
 
   for (const line of lines) {
     if (openFence !== null) {
-      const close = CLOSE_FENCE_RE.exec(line)
+      const close = fences.close.exec(line)
       if (close !== null && close[1]!.charAt(0) === openFence.char && close[1]!.length >= openFence.length) {
         openFence = null
       }
       markdown.push(line)
       continue
     }
-    const fenceMatch = OPEN_FENCE_RE.exec(line)
+    const fenceMatch = fences.open.exec(line)
     if (fenceMatch !== null) {
       const fence = fenceMatch[1]!
       const rest = line.slice(fenceMatch.index + fenceMatch[0].length)
-      const info = fenceInfo(rest, fence)
+      const info = fences.info(rest, fence)
       if (info !== null) {
         openFence = { char: fence.charAt(0), length: fence.length }
         markdown.push(line)
@@ -325,8 +325,8 @@ export function collectReferenceDefinitions(segments: readonly MdHtmlSegment[]):
  * pass skips rendered code blocks anyway, so a false positive only costs the
  * enhanced render path, never a behavior change).
  */
-export function analyzeMarkdownHtml(text: string): AnalyzedMarkdownHtml {
-  const segments = splitHtmlBlocks(text)
+export function analyzeMarkdownHtml(text: string, fences: MarkdownFenceSyntax): AnalyzedMarkdownHtml {
+  const segments = splitHtmlBlocks(text, fences)
   return {
     segments,
     hasBlockHtml: segments.some((segment) => segment.kind === 'html'),

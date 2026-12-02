@@ -13,6 +13,8 @@
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  // Docking and its viewer plugins share this module in the browser loader.
+  resolve: { dedupe: ['@deepseek-ai/dsh-client-ui-primitives'] },
   test: {
     // Bridge Node's `localStorage` accessor to jsdom's store (see the file).
     setupFiles: ['tests/setup.ts'],

@@ -1,13 +1,11 @@
 /**
- * The built-in file viewer descriptors (markdown / html / jsonl / media / code),
+ * The built-in file viewer descriptors (html / jsonl / media / code),
  * exactly like external plugins register theirs.
  *
  * DSH 0.1.7 ships `ui-sidebar-documentpreview`, its own code / spreadsheet /
  * office / pdf / image / html / markdown / text previews with zoom and
  * auto-refresh, so this plugin yields every READ-ONLY preview it used to own
  * and keeps only the surfaces where it is not equivalent:
- *  - `markdown` — an editable Markdown document with in-place rendering and a
- *    source mode that shares the same editor state;
  *  - `html` — the sandboxed iframe preview plus the host-less
  *    `htmlViewerNoSandbox` / `htmlViewerDefaultUnsafe` escape hatches;
  *  - `jsonl` — a record-per-row preview (the host maps `.jsonl` to its JSON
@@ -22,7 +20,7 @@
  * in — they live in the recommended office plugin (see plugins-viewers.ts),
  * which registers the same ids through this service.
  *
- * The heavy viewers (the CodeMirror-backed markdown/html/code) render
+ * The CodeMirror-backed viewers render
  * through {@link lazyChunkComponent} wrappers — their libraries are fetched
  * only when such a file is first opened (see chunk-loader.ts). The
  * descriptor metadata (id/exts/priority) is identical either way, so
@@ -34,35 +32,15 @@
  * inventory without hardcoding (eating our own dogfood).
  */
 import { IconCodeOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { lazyChunkComponent } from '../lazy-chunk.tsx'
-import {
-  IconMarkdownOutline16,
-  IconHtmlOutline16,
-} from '../icons.tsx'
-import type { ComponentType } from 'react'
-import type { FileViewerDescriptor, FileViewerProps } from '../service.ts'
+import { IconHtmlOutline16 } from '../icons.tsx'
+import { LazyTextEditor } from '../lazy-text-editor.tsx'
+import type { FileViewerDescriptor } from '../service.ts'
 import { t } from '../locales.ts'
 import { MediaPreview } from './media-preview.tsx'
 
-/**
- * Lazy wrapper over the chunk-resident viewer component. The `pick`
- * function is module-level (stable identity — the wrapper effect depends
- * on it); the cast bridges the chunk exports record to the descriptor prop
- * shape (the view reads only its own subset of FileViewerProps).
- */
-const LazyTextEditor = lazyChunkComponent<FileViewerProps>('editor', (mod) => mod.TextEditor as ComponentType<FileViewerProps> | undefined)
-
-/** The 5 built-in file viewer descriptors. */
+/** The built-in file viewer descriptors. */
 export function builtinViewers(): readonly FileViewerDescriptor[] {
   return [
-    {
-      id: 'markdown',
-      title: () => t('viewerMarkdown'),
-      icon: (size: number) => <IconMarkdownOutline16 size={size} />,
-      exts: ['md', 'markdown'],
-      fetchStrategy: 'fsRead',
-      component: (props) => <LazyTextEditor {...props} />,
-    },
     {
       id: 'html',
       title: () => t('viewerHtml'),

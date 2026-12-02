@@ -2770,25 +2770,6 @@ body[data-dsh-sidebar-dragging] .panel {
    outline button pinned at the preview's top-right without consuming layout.
    All visuals ride the alias tokens (skin system follows automatically). */
 
-/* A sanitized HTML run leaf (block-level box; content is DOMPurify output). */
-.editorHtmlBlock {
-  margin: 8px 0;
-}
-
-.editorHtmlBlock img,
-.editorHtmlBlock video {
-  max-width: 100%;
-}
-
-.editorHtmlBlock details {
-  margin: 4px 0;
-  padding: 4px 0;
-}
-
-.editorHtmlBlock summary {
-  cursor: pointer;
-}
-
 /* ── Read-only paged preview (files above the editable threshold) ────────
    The editor answers "too big to edit" with a windowed reader rather than a
    refusal. Two row shapes share the chrome: the JSONL record list (one
