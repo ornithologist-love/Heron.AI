@@ -161,7 +161,7 @@ describe('editor find-in-file (Cmd/Ctrl+F)', () => {
         act(() => { controls!.search!() })
       } else {
         const editor = await vi.waitFor(() => {
-          const target = container.querySelector('.ksf-crepe-host [contenteditable="true"]')
+          const target = container.querySelector('.heron-crepe-host [contenteditable="true"]')
           if (!target) throw new Error('rendered Markdown is still loading')
           return target
         })

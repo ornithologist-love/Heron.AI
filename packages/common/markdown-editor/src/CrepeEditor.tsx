@@ -20,7 +20,7 @@ import frameDarkCss from '@milkdown/crepe/theme/frame-dark.css?inline'
 import { MarkdownDelegateProvider } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { FileEditorSurfaceProps } from 'dsh-better-sidebar'
 import { CREPE_CODE_LANGUAGES } from './code-languages.ts'
-import './ksf-md-theme.css'
+import './heron-md-theme.css'
 
 const SVG_FORBID_TAGS = ['script', 'foreignObject', 'iframe', 'object', 'embed']
 const SVG_FORBID_ATTR = ['onload', 'onerror', 'onclick', 'onmouseover', 'onfocus', 'href']
@@ -82,13 +82,13 @@ export function CrepeEditor({ value, dark, copyLabel, rendering, onChange, onSav
             const clean = sanitizeSvg(trimmed)
             if (clean === null) return null
             const wrapper = el.ownerDocument.createElement('div')
-            wrapper.className = 'ksf-crepe-svg'
+            wrapper.className = 'heron-crepe-svg'
             wrapper.innerHTML = clean
             return wrapper
           }
           if (lang === 'mermaid') {
             const wrapper = el.ownerDocument.createElement('div')
-            wrapper.className = 'ksf-crepe-mermaid'
+            wrapper.className = 'heron-crepe-mermaid'
             const root = createRoot(wrapper)
             previewRoots.add(root)
             const current = renderingRef.current
@@ -164,7 +164,7 @@ export function CrepeEditor({ value, dark, copyLabel, rendering, onChange, onSav
 
   return (
     <div
-      className={`ksf-crepe-host ${dark ? 'ksf-crepe-dark' : 'ksf-crepe-light'}`}
+      className={`heron-crepe-host ${dark ? 'heron-crepe-dark' : 'heron-crepe-light'}`}
       onKeyDown={handleKeyDown}
       onClick={handleClick}
     >

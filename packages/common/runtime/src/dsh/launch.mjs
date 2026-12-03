@@ -224,7 +224,7 @@ export async function launchDsh(options, include) {
     { id: 'mcp-manager', disabled: true },
     // The product layer itself stays selected; the plugin page shows it read-only.
     { id: 'plugin-manager', config: { protectedBundles: [PRODUCT_BUNDLE, ...options.hostPackageBundle ? [options.hostPackageBundle] : []] } },
-    // Keep the Web profile's ui-schedule enabled: Better Sidebar provides its right-Sidebar services.
+    { id: 'ui-schedule', disabled: true },
     // One stuck tool must not hold a turn forever; waiting tools (questions, subagents, jobs) are exempt.
     { id: 'tools', config: { maxCallMs: 5 * 60_000 } },
     // The official campaign label replaces the provider-qualified product label.

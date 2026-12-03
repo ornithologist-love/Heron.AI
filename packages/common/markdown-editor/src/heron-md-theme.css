@@ -1,14 +1,14 @@
-/* Ksf Web Markdown typography & color palette for Milkdown Crepe.
- * Follows the host DSH light/dark scheme via .ksf-crepe-light / .ksf-crepe-dark. */
+/* Heron Markdown typography & color palette for Milkdown Crepe.
+ * Follows the host DSH light/dark scheme via .heron-crepe-light / .heron-crepe-dark. */
 
-.ksf-crepe-host {
+.heron-crepe-host {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 12px 24px 48px;
 }
 
-.ksf-crepe-light {
+.heron-crepe-light {
   --dk-md-text: var(--dsw-alias-label-primary, #181b19);
   --dk-md-text-strong: var(--dsw-alias-label-primary, #181b19);
   --dk-md-text-muted: var(--dsw-alias-label-secondary, #575d57);
@@ -30,7 +30,7 @@
   --dk-md-font-code: var(--ds-font-family-code, 'Consolas', 'Cascadia Code', 'Monaco', monospace);
 }
 
-.ksf-crepe-dark {
+.heron-crepe-dark {
   --dk-md-text: var(--dsw-alias-label-primary, #eeeeec);
   --dk-md-text-strong: var(--dsw-alias-label-primary, #eeeeec);
   --dk-md-text-muted: var(--dsw-alias-label-secondary, #b8b8b2);
@@ -52,7 +52,7 @@
   --dk-md-font-code: var(--ds-font-family-code, 'Consolas', 'Cascadia Code', 'Monaco', monospace);
 }
 
-.ksf-crepe-host .milkdown {
+.heron-crepe-host .milkdown {
   --crepe-color-background: var(--dk-md-surface);
   --crepe-color-on-background: var(--dk-md-text);
   --crepe-color-surface: var(--dk-md-surface-soft);
@@ -72,7 +72,7 @@
   background: transparent;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror {
+.heron-crepe-host .milkdown .ProseMirror {
   padding: 16px 24px 60px;
   line-height: 1.8;
   font-size: 15px;
@@ -80,7 +80,7 @@
   outline: none;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h1 {
+.heron-crepe-host .milkdown .ProseMirror h1 {
   font-size: 28px;
   font-weight: 700;
   margin: 28px 0 16px;
@@ -89,7 +89,7 @@
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h2 {
+.heron-crepe-host .milkdown .ProseMirror h2 {
   font-size: 22px;
   font-weight: 600;
   margin: 24px 0 14px;
@@ -98,45 +98,45 @@
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h3 {
+.heron-crepe-host .milkdown .ProseMirror h3 {
   font-size: 18px;
   font-weight: 600;
   margin: 20px 0 10px;
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h4 {
+.heron-crepe-host .milkdown .ProseMirror h4 {
   font-size: 16px;
   font-weight: 600;
   margin: 18px 0 8px;
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h5 {
+.heron-crepe-host .milkdown .ProseMirror h5 {
   font-size: 15px;
   font-weight: 600;
   margin: 14px 0 6px;
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror h6 {
+.heron-crepe-host .milkdown .ProseMirror h6 {
   font-size: 14px;
   font-weight: 600;
   margin: 12px 0 6px;
   color: var(--dk-md-text-muted);
 }
 
-.ksf-crepe-host .milkdown .ProseMirror a {
+.heron-crepe-host .milkdown .ProseMirror a {
   color: var(--dk-md-link);
   text-decoration: none;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror a:hover {
+.heron-crepe-host .milkdown .ProseMirror a:hover {
   color: var(--dk-md-link-hover);
   text-decoration: underline;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror blockquote {
+.heron-crepe-host .milkdown .ProseMirror blockquote {
   border-left: 4px solid var(--dk-md-link);
   padding: 12px 20px;
   margin: 18px 0;
@@ -146,18 +146,18 @@
   border-radius: 0 6px 6px 0;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror blockquote::before {
+.heron-crepe-host .milkdown .ProseMirror blockquote::before {
   display: none;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror hr {
+.heron-crepe-host .milkdown .ProseMirror hr {
   border: none;
   height: 1px;
   background: linear-gradient(to right, transparent, var(--dk-md-border-strong), transparent);
   margin: 28px 0;
 }
 
-.ksf-crepe-host .milkdown .ProseMirror code {
+.heron-crepe-host .milkdown .ProseMirror code {
   background-color: var(--dk-md-inline-code-bg);
   color: var(--dk-md-inline-code-text);
   padding: 2px 6px;
@@ -167,14 +167,14 @@
   border: 1px solid var(--dk-md-inline-code-border);
 }
 
-.ksf-crepe-host .milkdown .milkdown-code-block {
+.heron-crepe-host .milkdown .milkdown-code-block {
   background-color: var(--dk-md-code-bg);
   color: var(--dk-md-code-text);
   border-radius: 8px;
   border: 1px solid var(--dk-md-border);
 }
 
-.ksf-crepe-host .milkdown .milkdown-code-block .cm-editor {
+.heron-crepe-host .milkdown .milkdown-code-block .cm-editor {
   background-color: var(--dk-md-code-bg);
   color: var(--dk-md-code-text);
   font-family: var(--dk-md-font-code);
@@ -182,36 +182,36 @@
   line-height: 1.6;
 }
 
-.ksf-crepe-host .milkdown .milkdown-code-block pre code {
+.heron-crepe-host .milkdown .milkdown-code-block pre code {
   background: transparent;
   color: inherit;
   border: none;
   padding: 0;
 }
 
-.ksf-crepe-host .milkdown .milkdown-table-block table {
+.heron-crepe-host .milkdown .milkdown-table-block table {
   border: 1px solid var(--dk-md-border);
   border-radius: 8px;
 }
 
-.ksf-crepe-host .milkdown .milkdown-table-block th {
+.heron-crepe-host .milkdown .milkdown-table-block th {
   background-color: var(--dk-md-table-head-bg);
   color: var(--dk-md-text-strong);
 }
 
-.ksf-crepe-host .milkdown .milkdown-table-block tr:nth-child(even) td {
+.heron-crepe-host .milkdown .milkdown-table-block tr:nth-child(even) td {
   background-color: var(--dk-md-table-row-alt);
 }
 
-.ksf-crepe-mermaid,
-.ksf-crepe-svg {
+.heron-crepe-mermaid,
+.heron-crepe-svg {
   display: flex;
   justify-content: center;
   padding: 8px 0;
   overflow-x: auto;
 }
 
-.ksf-crepe-svg svg {
+.heron-crepe-svg svg {
   max-width: 100%;
   height: auto;
 }

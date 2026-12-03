@@ -86,7 +86,7 @@ describe('TextEditor find/replace toolbar button', () => {
     try {
       expect(searchPanel(mounted.container)).toBeNull()
       expect(activeMode(mounted.container)).toBe('Render')
-      expect(mounted.container.querySelector('.ksf-crepe-host')).not.toBeNull()
+      expect(mounted.container.querySelector('.heron-crepe-host')).not.toBeNull()
       click(searchButton(mounted.container))
       const panel = searchPanel(mounted.container)
       expect(panel).not.toBeNull()

@@ -56,7 +56,7 @@
 
 ## C. 未保存草稿与宿主关闭路径（#1072 / #1071，2026-11-04）
 
-- **工作台关闭快捷键**。Ksf WebView2 在 DSH 中走 Web 快捷键注册表，该注册表为浏览器保留 `Mod+W`。工作台用 DOM 键盘事件接收 WebView2 中的 `Mod+W`，前景弹窗保有按键处理权，对话区保有原有按键行为。原生右栏停用时，工作台接管 DSH 的 `page.close`。按键与页签关闭按钮共用关闭服务，以保留原生页签的清理和编辑器的草稿保护。成功关闭后焦点移到同面板或工作台内的可见页签。
+- **工作台关闭快捷键**。桌面 WebView2 宿主在 DSH 中走 Web 快捷键注册表，该注册表为浏览器保留 `Mod+W`。工作台用 DOM 键盘事件接收 WebView2 中的 `Mod+W`，前景弹窗保有按键处理权，对话区保有原有按键行为。原生右栏停用时，工作台接管 DSH 的 `page.close`。按键与页签关闭按钮共用关闭服务，以保留原生页签的清理和编辑器的草稿保护。成功关闭后焦点移到同面板或工作台内的可见页签。
 
 - **宿主没有「关闭前可确认」的钩子**。`@deepseek-ai/dsh-client-ui-sidebar-right` 0.2.2-rc.2 的 `SidebarRightTabDefinition`（`lib/types/client/tab-registry.d.ts`）是纯静态的类型描述，没有 `onClose` / `beforeClose`；唯一的前置回调是 `ctx.sidebarRight.registerCloseHandler(kind, handler)`（`lib/types/client/service.d.ts` 的 `SidebarRightCloseHandler`），契约是「同步清理，失败则保留页签」，没有「用户取消」这一返回形态：要阻止关闭只能 `throw`。宿主自己的 terminal tab 就只用它做资源清理（`dsh-client-ui-sidebar-terminal/lib/client.js`）。
   - 显式关闭（页签条 × / 中键 / 上下文菜单 / `page.close` / `replaceTab`）都汇到 `lib/client.js` 的 `removeAfterCleanup`，但异常只在 seat 的 `closeTab` 里被捕获并打印 `Sidebar tab close failed:`；`replaceTab` 与公共 `ctx.sidebarRight.close()` **没有捕获**，用异常冒充「用户取消」会把错误抛进无关调用方。故插件不把它当确认通道，只当 flush 点。

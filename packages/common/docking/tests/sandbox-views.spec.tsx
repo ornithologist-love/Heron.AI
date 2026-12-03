@@ -30,7 +30,7 @@ describe('file display boundary', () => {
       content: '# Example heading',
     }))
     try {
-      expect(mounted.container.querySelector('.ksf-crepe-host')).not.toBeNull()
+      expect(mounted.container.querySelector('.heron-crepe-host')).not.toBeNull()
       expect(mounted.container.querySelector('iframe')).toBeNull()
     } finally {
       mounted.unmount()
