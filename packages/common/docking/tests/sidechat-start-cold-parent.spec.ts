@@ -104,7 +104,11 @@ function servicesFor(child: AgentLike, parentLive: AgentLike | undefined) {
 
 /** A context serving the optional services the routes read via `ctx.get`. */
 function ctxWith(table: Record<string, unknown>): Context {
-  return { get: (key: string) => table[key] } as unknown as Context
+  return {
+    get: (key: string) => table[key],
+    on: () => () => {},
+    effect: (setup: () => () => void) => setup(),
+  } as unknown as Context
 }
 
 /** The request body of the reader's gesture ("new side conversation"). */

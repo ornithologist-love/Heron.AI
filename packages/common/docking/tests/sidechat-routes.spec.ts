@@ -114,6 +114,8 @@ function ctxWith(services: {
   }
   return {
     get: (key: string) => table[key],
+    on: () => () => {},
+    effect: (setup: () => () => void) => setup(),
   } as unknown as Context
 }
 

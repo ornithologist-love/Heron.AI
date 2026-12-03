@@ -109,7 +109,7 @@
 
 .renameBtn {
   background: var(--dsw-alias-brand-primary);
-  color: var(--dsw-alias-label-on-accent);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 .renameBtn:disabled {

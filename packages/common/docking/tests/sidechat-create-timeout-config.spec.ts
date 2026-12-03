@@ -82,7 +82,11 @@ function servicesFor(parent: AgentLike, child: AgentLike) {
 
 /** A context serving the optional services the routes read via `ctx.get`. */
 function ctxWith(table: Record<string, unknown>): Context {
-  return { get: (key: string) => table[key] } as unknown as Context
+  return {
+    get: (key: string) => table[key],
+    on: () => () => {},
+    effect: (setup: () => () => void) => setup(),
+  } as unknown as Context
 }
 
 /** The resolved settings a spec hands the route factory. */
