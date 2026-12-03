@@ -28,6 +28,8 @@ const SELECTION: QuoteSelection = {
 
 async function freshModule(): Promise<QuoteModule> {
   vi.resetModules()
+  const { attachLocale } = await import('../src/client/locales.ts')
+  attachLocale({ getSnapshot: () => ({ active: 'en' }) })
   return await import('../src/client/selection-quote.ts')
 }
 

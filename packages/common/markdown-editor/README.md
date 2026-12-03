@@ -1,3 +1,3 @@
 # Markdown Editor
 
-Registers the `markdown` file viewer for `.md` and `.markdown` in Docking. Rendered and source modes share a document, selection, and undo history. The viewer uses Docking's editor for file loading, saving and draft recovery. Docking supplies the live editor's CodeMirror runtime, so the Markdown extension registers against the same instance.
+Registers the `markdown` file viewer for `.md` and `.markdown` in Docking. Crepe provides the rendered editor, and CodeMirror provides the source editor. Docking keeps the shared draft and owns file loading, saving, and recovery. Crepe uses Docking's localized code-copy label.

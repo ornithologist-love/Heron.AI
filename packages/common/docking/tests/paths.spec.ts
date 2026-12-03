@@ -1,9 +1,8 @@
 import './browser-globals.ts'
 import { describe, expect, it } from 'vitest'
-import { decodeHtmlUrl } from '../src/html-route.ts'
 import { isAbsolutePath, isWithinWorkspace, relativeTo, workspaceRelativePath } from '../src/client/paths.ts'
 import { resolveNativeSidebarPath, resolveSidebarPath } from '../src/client/paths.ts'
-import { downloadUrl, htmlUrl, mediaUrl } from '../src/client/api.ts'
+import { downloadUrl, mediaUrl } from '../src/client/api.ts'
 
 describe('path helpers', () => {
   it('derives relative paths under the cwd (and "." for the cwd itself)', () => {
@@ -102,19 +101,9 @@ describe('path helpers', () => {
     expect(isAbsolutePath('~other/x.ts')).toBe(false)
   })
 
-  it('htmlUrl always marks UNC paths (platform-neutral marker)', () => {
-    // The marker is platform-neutral now: the host resolves the decoded
-    // '//server/share/...' form per-platform, so no cwd/OS signal is needed.
-    expect(htmlUrl({ sessionId: 's' }, '\\\\server\\share\\proj\\a.html'))
-      .toBe('http://localhost/sidebar/html/s//server/share/proj/a.html')
-    expect(htmlUrl({ sessionId: 's', cwd: '/home/me' }, '//server/share/a.html'))
-      .toBe('http://localhost/sidebar/html/s//server/share/a.html')
-    expect(htmlUrl({ sessionId: 's', cwd: '/home/me' }, '/home/me/index.html'))
-      .toBe('http://localhost/sidebar/html/s/home/me/index.html')
-  })
 })
 
-describe('preview URL path resolution', () => {
+describe('media and download URL path resolution', () => {
   it.each([
     ['/home/project', 'pages/report.html', '/home/project/pages/report.html'],
     ['/home/project/', '报告 #1.html', '/home/project/报告 #1.html'],
@@ -123,20 +112,12 @@ describe('preview URL path resolution', () => {
     ['/home/project', '/tmp/report.html', '/tmp/report.html'],
   ])('resolves %s + %s before encoding', (cwd, path, expected) => {
     const scope = { sessionId: 'session #1', cwd }
-    const decoded = decodeHtmlUrl(new URL(htmlUrl(scope, path), 'http://localhost').pathname)
-    expect(decoded).toEqual({ ok: true, ref: { sessionId: scope.sessionId, path: expected } })
     for (const build of [mediaUrl, downloadUrl]) {
       const url = new URL(build(scope, path), 'http://localhost')
+      expect(url.searchParams.get('sessionId')).toBe(scope.sessionId)
       expect(url.searchParams.get('path')?.replace(/\\/g, '/')).toBe(expected)
       expect(url.searchParams.get('cwd')).toBe(cwd)
       expect(url.searchParams.get('download')).toBe(build === downloadUrl ? '1' : null)
-    }
-  })
-
-  it('keeps nested relative assets in the same session and document directory', () => {
-    const page = new URL(htmlUrl({ sessionId: 's', cwd: '/work/project' }, 'pages/report.html'), 'http://localhost')
-    for (const [asset, expected] of [['./style.css', '/work/project/pages/style.css'], ['../img/pic.png', '/work/project/img/pic.png']] as const) {
-      expect(decodeHtmlUrl(new URL(asset, page).pathname)).toEqual({ ok: true, ref: { sessionId: 's', path: expected } })
     }
   })
 

@@ -126,6 +126,34 @@ describe('sidebarRight', () => {
     expect(openRightbar).not.toHaveBeenCalled()
   })
 
+  // Anchor: packages/common/docking/docs/host-contracts.md
+  it('replaces a native occurrence only after the file editor has landed', async () => {
+    const { files, right, service } = setup()
+    right.openTab('mock-preview')
+    const original = right.tabsIn(first)[0]!
+    const { signal } = right.tabDomain.occurrence(first, original)
+    const missing = 'dsh-resource://file/absolute/mock/missing.txt'
+    const rejected = Promise.resolve(undefined)
+    files.openFile.mockReturnValueOnce(rejected)
+    right.openResource(missing, { replaceTab: original.id })
+    await rejected
+    expect(right.tabsIn(first)).toEqual([original])
+    expect(signal.aborted).toBe(false)
+
+    const address = 'dsh-resource://file/absolute/mock/found.txt'
+    let allow!: () => void
+    const preflight = new Promise<void>(resolve => { allow = resolve })
+    const landed = preflight.then(() => service.openFile({ sessionId: first }, '/mock/found.txt'))
+    files.openFile.mockReturnValueOnce(landed)
+    right.openResource(address, { replaceTab: original.id })
+    expect(right.tabsIn(first)).toEqual([original])
+    expect(signal.aborted).toBe(false)
+    allow()
+    await landed
+    expect(right.tabsIn(first)).toMatchObject([{ contentId: address, kind: 'editor' }])
+    expect(signal.aborted).toBe(true)
+  })
+
   it('records native intents, preserves occurrence identity on reveal and publishes only membership to openTabs', () => {
     const { right, tabs, openRightbar, files, store } = setup()
     tabs.register(type('mock-view', { patterns: ['dsh-resource://mock/**'] }))

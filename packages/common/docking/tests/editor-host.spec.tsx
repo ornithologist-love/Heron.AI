@@ -16,7 +16,8 @@ import { act } from 'react-dom/test-utils'
 import type { Context } from '../src/context-types.ts'
 import { EditorHost } from '../src/client/EditorHost.tsx'
 import { TextEditor } from './markdown-editor-fixture.tsx'
-import { api } from '../src/client/api.ts'
+import { api, SidebarApiError } from '../src/client/api.ts'
+import { t } from '../src/client/locales.ts'
 import { createBetterSidebarService, type FileViewerProps } from '../src/client/service.ts'
 import { allLeaves, createSidebarStore, type SidebarTab } from '../src/client/state.ts'
 
@@ -53,7 +54,8 @@ beforeEach(() => {
 
 // The tree mounts inside EditorHost in these scenarios, so the api seam must
 // answer without a host (the sibling FileTree specs mock it the same way).
-vi.mock('../src/client/api.ts', () => ({
+vi.mock('../src/client/api.ts', async (importOriginal) => ({
+  SidebarApiError: (await importOriginal<typeof import('../src/client/api.ts')>()).SidebarApiError,
   api: {
     // The tree lists its visible set in ONE batched call.
     fsTrees: async (_scope: unknown, paths: readonly string[]) => {
@@ -85,6 +87,7 @@ vi.mock('../src/client/api.ts', () => ({
     // built-in viewer is registered in these scenarios — `setup()` registers
     // the editor tab type only — so only the case that drives it below reads.
     fsRead: (...args: unknown[]) => fsRead(...args),
+    fsSearch: (...args: Parameters<typeof api.fsSearch>) => fsSearch(...args),
     // A `vi.fn` so the external-open cases can drive a refusal: the host route
     // reports a real failure since #412 instead of a silent `{ started: true }`.
     openExternal: vi.fn(async () => ({ started: true })),
@@ -98,6 +101,7 @@ vi.mock('../src/client/api.ts', () => ({
 
 /** The `fs.read` answers of the load-path cases (queued per test). */
 const fsRead = vi.fn()
+const fsSearch = vi.fn<typeof api.fsSearch>()
 
 // The act() environment flag (React 18.2 reads it before flushing effects).
 import { setupReactAct } from './test-utils.ts'
@@ -114,6 +118,7 @@ beforeEach(() => {
   treeScript().hang = []
   treeScript().release = undefined
   fsRead.mockReset()
+  fsSearch.mockReset()
 })
 
 /**
@@ -646,7 +651,7 @@ describe('EditorHost (files window)', () => {
     }
   })
 
-  it('offers find in the host header in rendered Markdown', async () => {
+  it('opens source search from the host header in rendered Markdown', async () => {
     const { store, ctx } = setup()
     const service = ctx.betterSidebar
     // The real text editor registers its search command with the host header.
@@ -663,14 +668,10 @@ describe('EditorHost (files window)', () => {
       const header = container.querySelector('input')!.parentElement!
       const find = header.querySelector<HTMLButtonElement>('button[aria-label="Find"]')
       expect(find, 'the host header exposes the find command').not.toBeNull()
-      const modeButton = (label: string): HTMLButtonElement =>
-        [...container.querySelectorAll('button')].find(button => button.textContent === label) as HTMLButtonElement
-      expect(modeButton('Render').classList.length).toBeGreaterThan(modeButton('Raw').classList.length)
-      expect(container.querySelector('.cm-search')).toBeNull()
+      expect(container.querySelector('.cm-search input[name="search"]')).toBeNull()
 
       act(() => { find!.click() })
-      expect(container.querySelector('.cm-search'), 'the find button opens the search panel').not.toBeNull()
-      expect(modeButton('Render').classList.length).toBeGreaterThan(modeButton('Raw').classList.length)
+      expect(container.querySelector('.cm-search input[name="search"]'), 'the find button opens the search field').not.toBeNull()
     } finally {
       unmount()
     }
@@ -752,6 +753,63 @@ describe('EditorHost (files window)', () => {
       expect(seen?.largeFile).toEqual({ size, reason: 'size' })
       expect(seen?.size).toBe(size)
       expect(seen?.content, 'the document is not handed over').toBeUndefined()
+    } finally {
+      unmount()
+    }
+  })
+
+  // Anchor: packages/common/docking/docs/host-contracts.md
+  it('uses an unsupported notice for default binary files without mounting an editor', async () => {
+    const { store, ctx } = setup()
+    const service = ctx.betterSidebar
+    const viewer = vi.fn(() => null)
+    service.registerFileViewer({ id: 'test:binary', exts: [], fetchStrategy: 'fsRead', component: viewer })
+    fsRead.mockResolvedValueOnce({ kind: 'binary', size: 3, head: 'AQAC' })
+    const path = '/tmp/fixture.dat'
+    service.openTab({ type: 'editor', title: 'fixture.dat', path, id: `editor:${path}`, target: 'bottom' })
+    const fileTab = () => allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
+      .find(tab => tab.path === path)!
+    const { container, unmount } = mountHost(ctx, store, fileTab)
+    try {
+      await act(async () => { await Promise.resolve() })
+      expect([...container.querySelectorAll('[role="status"]')].some(notice => notice.textContent === t('binaryNoPreview'))).toBe(true)
+      expect(container.querySelector('a[download]')).toBeNull()
+      expect(viewer).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
+
+  it.each([
+    { label: 'without matching files', matches: [] },
+    { label: 'with matching files', matches: ['C:\\sample\\part\\_plan.txt', 'C:\\sample\\part_plan\\.txt'] },
+  ])('only explains Markdown path repair when the search finds files ($label)', async ({ matches }) => {
+    const { store, ctx } = setup()
+    const service = ctx.betterSidebar
+    const path = 'C:\\sample\\part_plan.txt'
+    const id = `editor:${path}`
+    service.registerFileViewer({ id: 'test:repair', exts: [], fetchStrategy: 'fsRead', component: () => null })
+    fsRead.mockRejectedValueOnce(new SidebarApiError('fs-error', `File not found: ${path}`))
+    fsSearch.mockImplementation(async (_scope, candidate) => ({
+      matches: matches.filter(match => match === candidate),
+      dirs: [],
+      truncated: false,
+    }))
+    service.openTab({ type: 'editor', title: 'part_plan.txt', path, id, target: 'bottom' })
+    const tab = () => allLeaves(store.getSnapshot().state!.panels.bottom.tree).flatMap(leaf => leaf.tabs)
+      .find(candidate => candidate.id === id)!
+    const { container, unmount } = mountHost(ctx, store, tab)
+    try {
+      await act(async () => { await Promise.resolve() })
+      const message = container.querySelector('[role="alert"]')?.textContent
+      expect(message).toContain(t('editorFileNotFound', { path }))
+      if (matches.length === 0) {
+        expect(message).toContain(t('editorPathRepairNone'))
+        expect(message).not.toContain(t('editorMarkdownPathHint'))
+      } else {
+        expect(message).toContain(t('editorMarkdownPathHint'))
+        for (const match of matches) expect(message).toContain(match)
+      }
     } finally {
       unmount()
     }

@@ -106,22 +106,6 @@ export interface SidebarPrefs {
    */
   customCss: string
   /**
-   * Whether the HTML previewer drops its sandboxed iframe. Sandbox ON (the
-   * default) renders previewed HTML in an opaque-origin iframe that cannot
-   * touch the GUI; turning it OFF runs the previewed page with the GUI's
-   * own origin — full read/write access to session files and internal
-   * APIs. Only for trusted local content; the setting copy warns.
-   */
-  htmlViewerNoSandbox: boolean
-  /**
-   * Whether a newly opened HTML preview starts UNSANDBOXED (the per-surface
-   * temporary unlock pre-applied). Off by default: previews open sandboxed
-   * and the status row offers the one-tap unlock; when on, previews open
-   * in the red unsandboxed state and the status row offers a one-tap
-   * restore for the current file.
-   */
-  htmlViewerDefaultUnsafe: boolean
-  /**
    * Per-tab enable switches, keyed by tab descriptor id (`'explorer'`,
    * `'my-plugin:db'`). An ABSENT key means enabled — only an explicit
    * `false` disables a tab type (hidden from the + menu, `openTab` refuses,
@@ -226,8 +210,6 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   editorGitGutter: true,
   explorerExclude: [...EXPLORER_EXCLUDE_DEFAULTS],
   customCss: '',
-  htmlViewerNoSandbox: false,
-  htmlViewerDefaultUnsafe: false,
   tabsEnabled: {},
   viewersEnabled: {},
   pluginSettings: {},

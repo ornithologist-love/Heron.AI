@@ -49,6 +49,12 @@ const UTF16LE_BOM = Buffer.from([0xff, 0xfe])
 const UTF16BE_BOM = Buffer.from([0xfe, 0xff])
 const UTF32LE_BOM = Buffer.from([0xff, 0xfe, 0x00, 0x00])
 const UTF32BE_BOM = Buffer.from([0x00, 0x00, 0xfe, 0xff])
+const BINARY_HEADERS = [
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), // PNG
+  Buffer.from([0xff, 0xd8, 0xff]), // JPEG
+  Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), // Matroska / WebM
+]
+const PDF_HEADER = /^%PDF-[12]\.\d[\r\n]/
 const ENCODING_SNIFF_LIMIT = 64 * 1024
 
 /** Sample the line-ending vote reads (characters, not bytes). Same window as
@@ -233,11 +239,14 @@ function hasIncompleteUtf8Tail(bytes: Uint8Array): boolean {
 }
 
 /**
- * Decode a text buffer, or `null` when it looks binary (NUL-bearing and not
- * UTF-16/32). `truncated` says the buffer is a prefix of a larger file, which
+ * Decode a text buffer, or `null` for known binary headers and NUL-bearing
+ * data outside UTF-16/32. `truncated` says the buffer is a prefix of a larger file, which
  * lets a read cap cut mid-character without flipping the detected encoding.
  */
 export function decodeTextBytes(bytes: Buffer, truncated = false): DecodedText | null {
+  // An uncompressed PDF can consist entirely of valid ASCII. Check its version
+  // header and common media signatures before trying document encodings.
+  if (PDF_HEADER.test(bytes.toString('latin1', 0, 9)) || BINARY_HEADERS.some(header => startsWith(bytes, header))) return null
   if (startsWith(bytes, UTF32LE_BOM)) {
     return { content: decodeUtf32(bytes.subarray(4), true), encoding: 'utf32le-bom' }
   }

@@ -23,7 +23,7 @@
 | | |
 |---|---|
 | **🗂️ 文件管理**<br/>懒加载目录树、Git 变更着色、实时 watch 刷新、全局搜索、拖拽上传、多选批量操作、「打开方式」双源菜单。<br/><img alt="文件树（Git 着色）" src="./docs/screenshots/files-tree.png" /><br/><img alt="右键菜单：打开方式 + 打包下载" src="./docs/screenshots/files-menu-openwith.png" /> | **🌿 Git**<br/>Source Control（Merge / Staged / Changes 三组、带 Generate 的消息框、分支与同步底栏）+ 本轮 AI 改动视角合一，并在同一页签内给出**只读提交图**（泳道、分支与 tag 徽章、分支筛选、提交详情）。<br/><img alt="Git：变更与带 tag 的提交图" src="./docs/screenshots/changes-tree.png" /> |
-| **📝 可编辑编辑器与预览**<br/>可编辑的 CodeMirror（官方预览是只读）、Markdown 即时编辑与 Mermaid 渲染、HTML 沙箱预览、`.jsonl` 记录卡片、超大文件分页预览、传输无大小上限。 | **🧩 任务管理**<br/>子代理拓扑实时预览（工作流图 / 树双模式）+ 后台任务清单：退出码、实时输出、强制终止。<br/><img alt="任务页：子代理拓扑" src="https://github.com/user-attachments/assets/dcd8ed2f-59fa-405b-937b-2d250f5034dd" /> |
+| **📝 文本编辑器**<br/>文本文件统一用 CodeMirror 打开，支持语法着色和大文本分页阅读。Heron.AI 可以通过两个独立插件接入 Markdown 渲染和原生浏览器。 | **🧩 任务管理**<br/>子代理拓扑实时预览（工作流图 / 树双模式）+ 后台任务清单：退出码、实时输出、强制终止。<br/><img alt="任务页：子代理拓扑" src="https://github.com/user-attachments/assets/dcd8ed2f-59fa-405b-937b-2d250f5034dd" /> |
 | **💬 侧边对话（beta）**<br/>Codex 风格侧边线程：继承主会话上下文独立运行，使用宿主的对话界面、输入栏和附件，可切换历史线程并保存为顶层会话。默认共用一个原生页签，可在设置中切换为每个对话独立页。<br/><img alt="侧边对话" src="https://github.com/user-attachments/assets/3a338c36-f5de-4000-95f3-4b1cd04f60fc" /> | **🖥️ 底部工作台**<br/>自绘底部面板与原生右侧栏同时展开：拖拽分栏、多终端页签、按会话持久化布局。<br/><img alt="双工作台" src="https://github.com/user-attachments/assets/dfdb875e-a1a8-4d4b-8340-353736b1708f" /> |
 
 **还有**：📂 `sidebar_open` 工具让模型主动打开侧边栏 · ⚡ 启动只拉 ~325KB 核心、重依赖按需加载 · 🌏 多语言跟随 DSH · 📱 窄屏自动切换全宽抽屉
@@ -123,7 +123,7 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 - **右侧栏开始页改由插件接管**：宽屏两列、行数可配置（默认 6），常驻「更多」卡片与调整顺序，支持居中/靠上，以及默认开启的接管开关（关闭恢复宿主页面）。
 - **宿主的开始页能力保留**：终端卡片保留原生 Shell 菜单，「更多」恢复「浏览更多插件」「创建你的插件」；本插件 tab 与「侧边栏内容」卡片共用同一个功能开关。
 - **卡片副标题固定一行**并以省略号截断，「更多」菜单图标与文字垂直居中。
-- **自 v0.30.1 起还包含**：Markdown `data:`/`file://` 图片、桌面壳 HTML 预览内联、内置音视频预览、侧边对话大修、数据安全修复、线性时间 diff 高亮等。
+- 自 v0.30.1 起支持 Markdown `data:` / `file://` 图片、侧边对话、数据安全修复和线性时间 diff 高亮。
 
 ## 🔌 插件生态
 
@@ -219,10 +219,9 @@ export function apply(ctx: Context) {
 
 - 路由受 Host 头信任围栏保护（与 `/api` 一致）；`fs.write` 原子写入；git 只调 CLI、绝不设置身份
 - ⚠️ **v0.23.0 起文件系统路由不做工作区包含检查**：能读写宿主用户可访问的任意路径（只受 OS 权限约束）——调用方不能再把这些路由当作被围栏保护的接口
-- HTML 预览在**不透明源沙箱 iframe** 中渲染，相对引用的 CSS、JavaScript、JSON、字体与 WebAssembly 均按内容类型返回；设置页可按功能关闭沙箱（默认关闭，带警告文案）
 - Git 无 push/pull/fetch；文件树只监听**已展开**的目录
-- Markdown 默认打开「渲染」模式，可切到「原文」编辑完整源码，按 Ctrl/Cmd+S 保存。
-- 只读预览的格式（表格 / PDF / 图片 / Office）由 DSH 内置文档预览渲染，实现随宿主版本走；浏览器视图只在 desktop profile 存在
+- 启用 Markdown 编辑器后，Markdown 默认打开「渲染」模式，可切到「原文」编辑完整源码，按 Ctrl/Cmd+S 保存。
+- 默认编辑器打开二进制文件时显示不支持打开。
 - 未保存草稿在关闭标签页 / 删除文件 / 刷新页面前都会先确认；磁盘被外部改动后再保存会被拒绝，不会静默覆盖
 - 移动端（<768px）无底部面板，其标签页并入右侧栏全宽抽屉
 
@@ -238,7 +237,7 @@ make check        # 聚合校验门禁（对齐 CI）
 make mount        # 真机挂载冒烟：build + pack → pnpm test:mount
 ```
 
-**架构**：单 npm 包、host/client 双半结构——host（`src/index.ts`）：`/sidebar/api/*` JSON API、媒体 / HTML 预览 / 上传路由与两条 WebSocket；client（`src/client/index.tsx`）：原生右侧栏 tab + 底部工作台；状态按会话持久化 localStorage。仓库工作规范见 [`AGENTS.md`](./AGENTS.md)。
+宿主插件（`src/index.ts`）提供文件 API、资源和上传路由及 WebSocket 事件。客户端插件（`src/client/index.tsx`）提供工作台，按会话在 localStorage 保存状态。 [仓库工作规范](./AGENTS.md)
 
 Windows / Linux / macOS 三平台适配（macOS 日常验证，其余经单元测试与 Windows CI 覆盖）；无原生依赖，构建只需 Node ≥ 20 + pnpm ≥ 10。
 

@@ -23,7 +23,7 @@
 | | |
 |---|---|
 | **🗂️ File Management**<br/>Lazy-loading tree, git status colors, live directory watch, global search, drag-and-drop upload, multi-select batch actions, dual-source "Open with" menu.<br/><img alt="File tree with git colors" src="./docs/screenshots/files-tree.png" /><br/><img alt="Context menu: Open with + Zip and download" src="./docs/screenshots/files-menu-openwith.png" /> | **🌿 Git**<br/>Source Control (Merge / Staged / Changes groups, message box with Generate, branch + sync footer) plus a this-session AI-changes lens, with a **read-only commit graph** (lanes, branch and tag badges, branch filter, commit details) in one tab.<br/><img alt="Git: changes and commit graph with tags" src="./docs/screenshots/changes-tree.png" /> |
-| **📝 Editable Editor & Previews**<br/>An editable CodeMirror (the stock preview is read-only), editable Markdown with in-place Mermaid rendering, sandboxed HTML preview, `.jsonl` record cards, paged preview for huge files, streaming transfers with no size caps. | **🧩 Tasks**<br/>Live subagent topology (workflow graph / tree modes) + background task list: exit codes, live output, force-kill.<br/><img alt="Tasks: subagent topology" src="https://github.com/user-attachments/assets/dcd8ed2f-59fa-405b-937b-2d250f5034dd" /> |
+| **📝 Text editor**<br/>One CodeMirror editor with syntax highlighting for text files and paged reading for large text files. Heron.AI can add Markdown rendering and a native browser through separate plugins. | **🧩 Tasks**<br/>Live subagent topology (workflow graph / tree modes) + background task list: exit codes, live output, force-kill.<br/><img alt="Tasks: subagent topology" src="https://github.com/user-attachments/assets/dcd8ed2f-59fa-405b-937b-2d250f5034dd" /> |
 | **💬 Side Chat (beta)**<br/>Codex-style side threads: inherit the parent context and run independently using the host’s conversation view, composer, and attachments. Switch between past threads or save a thread as a main conversation. One shared native page by default; switch to one page per thread in Settings.<br/><img alt="Side Chat" src="https://github.com/user-attachments/assets/3a338c36-f5de-4000-95f3-4b1cd04f60fc" /> | **🖥️ Bottom Workbench**<br/>A self-drawn bottom panel that coexists with the native right sidebar: drag-to-split panes, multiple terminal tabs, per-session persisted layout.<br/><img alt="Dual workbench" src="https://github.com/user-attachments/assets/dfdb875e-a1a8-4d4b-8340-353736b1708f" /> |
 
 **Also**: 📂 the `sidebar_open` tool lets the model open the sidebar itself · ⚡ ~325KB core at startup, heavy chunks load on demand · 🌏 i18n follows DSH · 📱 narrow screens switch to a full-width drawer
@@ -123,7 +123,7 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 - **The right sidebar start page is now plugin-owned**: a responsive two-column grid, a configurable row budget (default 6), a persistent More card with Reorder, center/top alignment, and a default-on takeover switch that restores the host page when off.
 - **The host's start-page actions survive**: the terminal card keeps its native shell menu, More restores "Browse more plugins" / "Create your plugin", and Better Sidebar tabs share the same enable switch as their sidebar-content card.
 - **Card subtitles stay on one line** with an ellipsis, and More-menu icons are vertically centered with their labels.
-- **Also included since v0.30.1**: Markdown `data:`/`file://` images, desktop-shell HTML preview inlining, built-in audio/video previews, the side-chat overhaul, data-safety fixes, and the linear-time diff highlighter.
+- **Also included since v0.30.1**: Markdown `data:`/`file://` images, the side-chat overhaul, data-safety fixes, and the linear-time diff highlighter.
 
 ## 🔌 Plugin Ecosystem
 
@@ -219,10 +219,9 @@ export function apply(ctx: Context) {
 
 - Routes sit behind a Host-header trust fence (same as `/api`); `fs.write` is atomic; git is only invoked via CLI and never sets identity
 - ⚠️ **Since v0.23.0 the fs routes do no workspace-containment check**: they can read/write any path the host user can reach (OS permissions only) — callers must not treat these routes as fenced
-- HTML previews render in an **opaque-origin sandboxed iframe** and serve relative CSS, JavaScript, JSON, fonts and WebAssembly with their content types; the sandbox can be disabled per feature in settings (off by default, with warnings)
 - No git push/pull/fetch; the file tree only watches **expanded** directories
-- Markdown defaults to Render mode. Switch to Raw for the full source, and use Ctrl/Cmd+S to save.
-- Read-only formats (spreadsheets / PDF / images / Office) are rendered by DSH's own document preview and follow the host version; the browser view only exists in the desktop profile
+- With the Markdown editor plugin enabled, Markdown opens in Render mode. Switch to Raw for the full source and use Ctrl/Cmd+S to save.
+- The default editor shows an unsupported-file notice for binary files.
 - Unsaved drafts are confirmed before closing a tab / deleting a file / refreshing; saving after external modification is rejected, never silently overwritten
 - On mobile (<768px) there is no bottom panel — its tabs merge into the right sidebar's full-width drawer
 
@@ -238,7 +237,7 @@ make check        # aggregate gate (matches CI)
 make mount        # real-mount smoke: build + pack → pnpm test:mount
 ```
 
-**Architecture**: a single npm package with host/client halves — host (`src/index.ts`): `/sidebar/api/*` JSON API, media / HTML preview / upload routes and two WebSockets; client (`src/client/index.tsx`): native right-sidebar tabs + bottom workbench; state persisted per session in localStorage. Repository rules: [`AGENTS.md`](./AGENTS.md).
+The host (`src/index.ts`) provides file APIs, media asset and upload routes, and WebSocket events. The client (`src/client/index.tsx`) provides the workbench and saves per-session state in localStorage. [Repository rules](./AGENTS.md)
 
 Windows / Linux / macOS supported (macOS verified daily, the rest covered by unit tests and Windows CI); no native dependencies — building needs only Node ≥ 20 + pnpm ≥ 10.
 

@@ -17,7 +17,7 @@ const viewer = (over: Partial<ComponentViewer>): ComponentViewer => ({
 })
 
 describe('planFirstMatch', () => {
-  it('no viewer → binary (download UI)', () => {
+  it('no viewer reaches the unsupported file notice', () => {
     expect(planFirstMatch(undefined, () => '/m')).toEqual({ kind: 'binary' })
   })
 
@@ -73,7 +73,7 @@ describe('planFsReadOutcome', () => {
       rematch,
       () => '/m',
     )
-    // binary-download claims it — still the download UI.
+    // The binary-download descriptor selects the same unsupported notice.
     expect(action).toEqual({ kind: 'binary' })
   })
 

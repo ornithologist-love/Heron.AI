@@ -73,7 +73,7 @@ export function languageKeyForExt(ext: string): string | null {
     case 'py': case 'pyw': return 'python'
     case 'html': case 'htm': return 'html'
     case 'css': return 'css'
-    case 'xml': case 'xsl': return 'xml'
+    case 'xml': case 'xsl': case 'svg': return 'xml'
     case 'yaml': case 'yml': return 'yaml'
     case 'sql': return 'sql'
     case 'java': return 'java'

@@ -83,7 +83,7 @@ describe('editor language mapping', () => {
       // would report every record after the first as a parse error).
       ['jsonl', 'jsonl'], ['ndjson', 'jsonl'],
       ['py', 'python'], ['pyw', 'python'], ['html', 'html'], ['htm', 'html'],
-      ['css', 'css'], ['xml', 'xml'], ['xsl', 'xml'], ['yaml', 'yaml'],
+      ['css', 'css'], ['xml', 'xml'], ['xsl', 'xml'], ['svg', 'xml'], ['yaml', 'yaml'],
       ['yml', 'yaml'], ['sql', 'sql'], ['java', 'java'], ['cs', 'csharp'],
       ['kt', 'kotlin'], ['kts', 'kotlin'], ['swift', 'swift'],
       ['c', 'c'], ['h', 'c'], ['cc', 'cpp'], ['cpp', 'cpp'], ['cxx', 'cpp'],

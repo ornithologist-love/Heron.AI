@@ -8,9 +8,7 @@
  *   optionalDependencies (the market preview hard-rejects the legacy Cordis
  *   runtime name in any of the three fields, even when optional),
  * - no install lifecycle scripts (preinstall / install / postinstall /
- *   prepare) in the **packed** manifest — the repo manifest legitimately
- *   keeps `prepare` for git-install builds; pnpm strips it from the published
- *   surface, and this guard verifies that stripped surface stays clean,
+ *   prepare) in the source and packed manifests,
  * - a safe, bund-visible `dsh.bundle.patch` path (`./cordis.patch.yml`),
  * - a repository identity that normalizes to a credential-free HTTPS GitHub
  *   owner/repo URL (the catalog ↔ npm backlink comparison),
@@ -18,8 +16,7 @@
  *   allowed — prerelease releases ride the npm `alpha` dist-tag and are not
  *   the market's verified `latest` install target until a stable cut).
  *
- * The packed-manifest checks run `pnpm pack` into a temp dir (the `prepare`
- * script rebuilds the gitignored lib/, like the release flow does).
+ * The packed-manifest checks run `pnpm pack` into a temporary directory.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -98,6 +95,7 @@ describe('DSH community-market manifest compatibility', () => {
     const packed = packedManifest()
     const scripts = (packed.scripts as Record<string, string> | undefined) ?? {}
     for (const script of LIFECYCLE_SCRIPTS) {
+      expect(pkg.scripts ?? {}, script).not.toHaveProperty(script)
       expect(scripts, script).not.toHaveProperty(script)
     }
     expect(Object.keys((packed.dependencies as Record<string, string> | undefined) ?? {}).sort())

@@ -9,8 +9,8 @@
  *   2. `planFirstMatch` dispatches its fetchStrategy.
  *   3. An fsRead viewer fetches through the host; `planFsReadOutcome`
  *      decides what to do with the result — including the head-based
- *      re-match that lets a `detect` viewer claim a binary the extension
- *      match could not see (the builtin NUL probe on `binary-download`).
+ *      re-match that lets an explicitly installed `detect` viewer claim a
+ *      binary the extension match could not see.
  */
 import type { EditLimitReason } from '../editor-limits.ts'
 import type { FileViewerDescriptor } from './service.ts'
@@ -41,7 +41,7 @@ export type FsReadOutcome =
 
 /** What the editor host should do next. */
 export type EditorLoadAction =
-  /** No renderer: show the download UI. */
+  /** No renderer: show the unsupported file notice. */
   | { kind: 'binary' }
   /** Render `viewer`'s component with the carried payload. */
   | {
@@ -72,8 +72,8 @@ export function decodeHead(headBase64: string): Uint8Array {
 
 /**
  * Dispatch one matched viewer's fetchStrategy. A missing viewer or a
- * `binary-download` strategy both mean "no client-side renderer" → the
- * download UI. `mediaUrlOf` builds the media URL for `mediaUrl`/`none`
+ * `binary-download` strategy both use the unsupported file notice.
+ * `mediaUrlOf` builds the media URL for `mediaUrl`/`none`
  * strategies (pure, but scope-bound — injected by the host).
  */
 export function planFirstMatch(
@@ -103,7 +103,7 @@ export function planFirstMatch(
  * - Binary: the host head bytes enable a re-match — a `detect` viewer (e.g.
  *   a plugin sniffing a binary format) may claim the file. `custom` viewers
  *   load their own bytes; `mediaUrl`/`none` viewers render the media route;
- *   an fsRead viewer or nothing cannot render binary → download UI.
+ *   a binary without a compatible viewer shows the unsupported file notice.
  */
 export function planFsReadOutcome(
   viewer: FileViewerDescriptor,

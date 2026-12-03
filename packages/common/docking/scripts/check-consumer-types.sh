@@ -10,13 +10,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Git Bash (MSYS) `ln -s` deep-copies directories by default — copying this
-# repo (node_modules + full .git history) would be catastrophic. Force real
-# native symlinks instead: the GitHub Windows runners (Developer Mode, admin
-# user) can create them, and nativestrict makes ln fail loudly rather than
-# silently falling back to a copy. Inert on Linux/macOS.
-export MSYS="winsymlinks:nativestrict"
-
 # The check reads the BUILT declaration surface (lib/types) — fail loudly
 # instead of silently passing when the build output is missing.
 if [ ! -f lib/types/client/service.d.ts ]; then
@@ -25,21 +18,33 @@ if [ ! -f lib/types/client/service.d.ts ]; then
 fi
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+DOCKING_LINK="$WORK/node_modules/dsh-better-sidebar"
+CORDIS_LINK="$WORK/node_modules/@deepseek-ai/cordis"
 
-mkdir -p "$WORK/node_modules"
-# Resolve link targets to their PHYSICAL path first: under pnpm,
-# node_modules/@deepseek-ai/cordis is itself a symlink/junction into .pnpm,
-# and on Windows a native symlink pointing AT a junction does not traverse
-# for tsc (TS2307 on a link that visibly exists). Node's NATIVE realpath
-# (GetFinalPathNameByHandle on Windows) expands junctions, which bash-level
-# resolution may leave untouched; node is guaranteed here (tsc runs below).
-resolve_dir() { node -e 'process.stdout.write(require("node:fs").realpathSync.native(process.argv[1]))' "$1"; }
-ln -s "$(resolve_dir "$(pwd)")" "$WORK/node_modules/dsh-better-sidebar"
-# The vendored cordis base (and, through its realpath, cosmokit / standard-schema)
-# must resolve so the consumer can type `Context` against the DSH runtime scope.
+cleanup() {
+  # Unlink package targets before removing the fixture directory.
+  node -e '
+    const fs = require("node:fs")
+    for (const file of process.argv.slice(1)) {
+      if (fs.lstatSync(file, { throwIfNoEntry: false })) fs.unlinkSync(file)
+    }
+  ' "$DOCKING_LINK" "$CORDIS_LINK"
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# Link directly to the physical package directories. Windows junctions avoid
+# both native symlink privileges and Git Bash ln's deep-copy fallback.
+link_dir() {
+  node -e '
+    const fs = require("node:fs")
+    fs.symlinkSync(fs.realpathSync.native(process.argv[1]), process.argv[2],
+      process.platform === "win32" ? "junction" : "dir")
+  ' "$1" "$2"
+}
 mkdir -p "$WORK/node_modules/@deepseek-ai"
-ln -s "$(resolve_dir "$(pwd)/node_modules/@deepseek-ai/cordis")" "$WORK/node_modules/@deepseek-ai/cordis"
+link_dir "$(pwd)" "$DOCKING_LINK"
+link_dir "$(pwd)/node_modules/@deepseek-ai/cordis" "$CORDIS_LINK"
 # Loud guard: both links must resolve to a package root, or tsc below would
 # report misleading module-resolution errors.
 for pkg_json in "$WORK/node_modules/dsh-better-sidebar/package.json" "$WORK/node_modules/@deepseek-ai/cordis/package.json"; do
@@ -123,17 +128,16 @@ set +e
 ./node_modules/.bin/tsc -p "$WORK/tsconfig.json" --skipLibCheck false > "$WORK/strict.log" 2>&1
 STATUS=$?
 set -e
-# Fail only on errors that mention OUR package / declarations / the fixture.
-# Upstream noise (vendored cordis / cosmokit declaration warnings under the
-# repo's pinned TS lib) lives anywhere under node_modules and is filtered.
-if grep -E "dsh-better-sidebar|lib/types|check\.ts" "$WORK/strict.log" | grep -vE "node_modules/[^ ]*(cordis|cosmokit)"; then
-  echo "[check-consumer-types] FAIL: errors in the dsh-better-sidebar declaration surface:" >&2
-  grep -E "dsh-better-sidebar|lib/types|check\.ts" "$WORK/strict.log" >&2
-  exit 1
-fi
 if [ "$STATUS" -ne 0 ]; then
-  echo "[check-consumer-types] pass 2 note: strict mode only reports upstream declaration noise:"
-  grep -v "dsh-better-sidebar\|lib/types\|check\.ts" "$WORK/strict.log" | head -5 || true
+  # These declaration errors predate this surface and may resolve to the
+  # actual vendor directory after following the workspace's junctions.
+  upstream='(^|^[^(]*[/\\])(vendor[/\\]|node_modules[/\\](@deepseek-ai[/\\])?)(cordis|cosmokit)[/\\]lib[/\\]types[/\\]'
+  if [ ! -s "$WORK/strict.log" ] || grep -vE "$upstream" "$WORK/strict.log" >&2; then
+    echo "[check-consumer-types] FAIL: errors outside upstream Cordis/Cosmokit declarations." >&2
+    exit 1
+  fi
+  echo "[check-consumer-types] pass 2 note: strict mode only reports upstream declaration errors:"
+  head -5 "$WORK/strict.log"
 fi
 echo "[check-consumer-types] OK: the client/service declaration surface is node-free and self-contained."
 

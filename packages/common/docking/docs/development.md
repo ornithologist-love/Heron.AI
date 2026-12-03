@@ -90,11 +90,13 @@ tests/steady-state.spec.tsx 与 perf lane 守护这些约束。
 | 侧边对话 | sidechat-* |
 | 皮肤 / 词典 / 图标 | theme · locales · primitives-exports |
 
-### 跨平台（ubuntu + windows 双 runner）三条硬规则
+### Ubuntu 和 Windows 的测试夹具
 
 1. 测试不得依赖 rg / fd / jq 这类非普适二进制——缺了是**收集阶段整文件失败**。
 2. fixture 文件名两平台都要合法：`* ? : " < > |` 在 Windows 非法；要验证元字符就用 `a[b]` 这种良构的，不要用未闭合的 `a[b`。
 3. 按「入参平台」推导路径的函数必须用同方言的 `node:path`（posix / win32），否则本地永远绿、runner 上永远红。
+
+目录链接夹具在 Windows 使用 junction，在其他平台使用符号链接。必须使用文件符号链接的用例先探测当前进程的权限，Windows 返回 `EPERM` 时报告跳过。
 
 ### e2e
 
@@ -104,7 +106,9 @@ tests/steady-state.spec.tsx 与 perf lane 守护这些约束。
 
 ### 挂载冒烟（部署层唯一信号）
 
-`pnpm test:mount`：`pnpm build && pnpm pack` → scripts/e2e-mount.sh 装进全新 scratch profile → 起真实 `dsh web`（keyless、`--port 0`）→ Playwright。它断言：插件挂载且无 pageerror / console 错误；原生 guide 里**宿主自己的终端条目恰好 1 条**；browser 条目**显式缺席**；文件树经 files 接管能打开 seed 文件并加载 editor chunk；native-reload.e2e.ts 的页面内条目替换前后都无 `native register … error`。
+`pnpm test:mount` 将已构建并打包的插件装入临时 profile，通过真实 DSH 和 Chromium 验证空白会话顶栏能进入工作台，文件树能打开、编辑和保存 Markdown 源码，并检查页面未抛出错误。
+
+`pnpm test:mount --all` 运行完整的浏览器诊断。部分场景依赖上游原生侧栏和旧布局标记，适用于排查对应宿主。
 
 环境注意：`NODE_OPTIONS=--max-old-space-size=4096`；**不要加 `--legacy-peer-deps`**（会跳掉 boot 必需的 peer）；本机 registry 是 npmmirror，装不到新预发布时加 `--registry https://registry.npmjs.org`。
 

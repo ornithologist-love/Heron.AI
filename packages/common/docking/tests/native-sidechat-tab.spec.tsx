@@ -84,8 +84,10 @@ it('renders a child Session in the native factory and releases it on history swi
     const Conversation = slots.get(SIDECHAT_CONVERSATION) as ComponentType<object>
     return <div data-conversation-session={sessionId}>
       <Conversation {...{
-        sessionId, useSession: () => ({ blank: true, openState: 'open' }),
-        useSessions: () => true, useConversation: (select: (value: object) => unknown) => select({ activeTargets: new Set() }),
+        useSession: () => ({ sessionId, blank: true, openState: 'open' }),
+        useSessions: (select: (snapshot: { byId: Record<string, { blank: boolean }> }) => unknown) =>
+          select({ byId: { [sessionId]: { blank: true } } }),
+        useConversation: (select: (value: object) => unknown) => select({ activeTargets: new Set() }),
         renderFactorySlot,
       }} />
     </div>

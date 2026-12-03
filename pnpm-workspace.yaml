@@ -14,6 +14,9 @@ linkWorkspacePackages: true
 preferWorkspacePackages: true
 overrides:
   extract-zip>yauzl: 3.4.0
+  # GHSA-238p-pmpm-9mq7: use patched KaTeX in the vendored Markdown renderers.
+  mermaid@11.17.2>katex: 0.18.2
+  micromark-extension-math@3.1.0>katex: 0.18.2
   # One cordis runtime: community packages pin their own published cordis, which would split the Context type and runtime.
   '@deepseek-ai/cordis': link:packages/dsh/vendor/cordis
   '@deepseek-ai/cordis-plugin-group': link:packages/dsh/vendor/group

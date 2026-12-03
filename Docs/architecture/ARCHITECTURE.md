@@ -63,7 +63,9 @@ covers: [packages/common/runtime/src, packages/common/docking/src, packages/comm
 ## 5. 新功能的归属
 
 - **公共运行时**：持有模型与原生 Agent、模板与技能注册、MCP 生命周期、工作区与宿主协议。
-- **公共工作台**：`packages/common/docking` 负责布局、页签和通用文件编辑。Markdown 编辑器和原生浏览器由平级的 `packages/common/markdown-editor` 和 `packages/common/browser` 提供，依赖工作台的注册接口，并由 Heron.AI 的运行时组合装配。注册 ID `markdown` 和 `browser` 保留，现有布局和草稿继续保存在用户侧。
+- **公共工作台**由 `packages/common/docking` 实现，负责布局、页签和通用文件编辑。普通文本共用 CodeMirror，按文件扩展名选择语法。默认打开二进制文件时显示不支持打开。
+- 工作台在新建文件页签或切换当前编辑器里的文件之前，按读取文件的同一会话路径检查目标。文件不存在时，DSH 顶部只显示一条临时通知，现有页签保持原状。
+- Markdown 编辑器使用 Crepe 提供渲染编辑，原文使用工作台的 CodeMirror，网页地址由独立浏览器页签承载。这两项由平级的 `packages/common/markdown-editor` 和 `packages/common/browser` 提供，通过工作台的注册接口接入，并由 Heron.AI 的运行时组合装配。布局和草稿由工作台保存。
 - **可选扩展包**：持有业务编排、业务 Skill、远程服务策略、自动化请求与产品更新（装配边界见 [扩展架构](extensions.md)）。
 
 ## 6. 构建与发行

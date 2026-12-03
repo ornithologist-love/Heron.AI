@@ -1,26 +1,10 @@
-import { createRoot } from 'react-dom/client'
-import { MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context, FileEditorPresentation, FileViewerDescriptor } from 'dsh-better-sidebar'
-import { analyzeMarkdownHtml } from '../markdown-html.ts'
-import { MarkdownDocument } from '../MarkdownHtml.tsx'
-import { renderAsEdit } from '../render-as-edit.ts'
+import { CrepeEditor } from '../CrepeEditor.tsx'
 
 export const markdownEditor: FileEditorPresentation = {
   language: codeMirror => codeMirror.markdownLanguage(),
   labels: t => ({ preview: t('changesHtmlRender'), edit: t('changesMdRaw') }),
-  extension(codeMirror, rendering, t) {
-    return renderAsEdit(codeMirror, (element, kind, text) => {
-      const root = createRoot(element)
-      const source = rendering.rewriteLinks(text)
-      const block = kind === 'mermaid'
-        ? rendering.renderMermaid(source)
-        : kind === 'html'
-          ? <MarkdownDocument info={analyzeMarkdownHtml(text, rendering.fences)} media={rendering} />
-          : <MarkdownText {...rendering.textProps(source)} />
-      root.render(<MarkdownDelegateProvider openFile={rendering.openFile}>{block}</MarkdownDelegateProvider>)
-      return () => queueMicrotask(() => root.unmount())
-    }, t('edit'), t('teamTaskCompleted'))
-  },
+  surface: props => <CrepeEditor {...props} />,
 }
 
 export const markdownViewer: FileViewerDescriptor = {

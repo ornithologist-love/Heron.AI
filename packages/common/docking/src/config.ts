@@ -44,9 +44,8 @@ export interface SidebarConfig {
  * Schemastery schema for the deployment-provided host limits.
  *
  * The three transfer/read caps this schema used to carry (`readLimit` /
- * `mediaLimit` / `uploadLimit`) are gone: upload, download and the HTML
- * preview route all stream now, so there is nothing left for a byte cap to
- * protect and a large file is simply a large file. What replaced `readLimit`
+ * `mediaLimit` / `uploadLimit`) are gone. Uploads and downloads stream.
+ * What replaced `readLimit`
  * is {@link MAX_EDITABLE_BYTES} — not a transfer cap but the size above which
  * a text file gets a read-only paged preview instead of an editor, because
  * CodeMirror has to hold the whole document in the browser.
@@ -112,8 +111,6 @@ export const PrefsSchema: z<SidebarPrefs> = z.object({
   editorGitGutter: z.boolean().default(true),
   explorerExclude: z.array(z.string()).default([...EXPLORER_EXCLUDE_DEFAULTS]),
   customCss: z.string(),
-  htmlViewerNoSandbox: z.boolean().default(false),
-  htmlViewerDefaultUnsafe: z.boolean().default(false),
   // Per-feature enable switches are OPEN maps (any tab/viewer id, built-in or
   // external): an absent key means enabled, so old documents resolve to {}
   // (everything on) with no migration. Non-boolean values fail validation.

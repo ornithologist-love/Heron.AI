@@ -18,7 +18,9 @@
  * the Windows lane still hit it once on 2026-10-29, hence the 6 s budget.
  * POSIX runs are unaffected: the first attempt succeeds and no retry happens.
  */
-import { rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /**
  * Remove one file or directory tree, retrying while a just-closed handle is
@@ -27,4 +29,25 @@ import { rmSync } from 'node:fs'
  */
 export function removeTree(path: string): void {
   rmSync(path, { recursive: true, force: true, maxRetries: 60, retryDelay: 100 })
+}
+
+export const directoryLinkType = process.platform === 'win32' ? 'junction' : 'dir'
+
+/** Windows may deny file symlinks for this process. The file-link specs report that as a skip. */
+export function supportsFileSymlinks(): boolean {
+  if (process.platform !== 'win32') return true
+  const dir = mkdtempSync(join(tmpdir(), 'docking-file-link-'))
+  try {
+    const target = join(dir, 'target.txt')
+    writeFileSync(target, '')
+    try {
+      symlinkSync(target, join(dir, 'alias.txt'), 'file')
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return false
+      throw error
+    }
+  } finally {
+    removeTree(dir)
+  }
 }

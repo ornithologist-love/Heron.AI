@@ -34,9 +34,22 @@ export interface MarkdownFenceSyntax {
   info: (rest: string, fence: string) => string | null
 }
 
-/** An alternate presentation of the same editable text and undo history. */
+/** Props passed to a custom WYSIWYG / rendered-mode editor surface. */
+export interface FileEditorSurfaceProps {
+  value: string
+  dark: boolean
+  visible: boolean
+  copyLabel: string
+  rendering: FileMarkdownRendering
+  onChange: (next: string) => void
+  onSave: () => void
+  onFind: () => void
+}
+
+/** An alternate presentation of the shared file draft. */
 export interface FileEditorPresentation {
   language?: (codeMirror: FileEditorCodeMirror) => Extension
   labels: (translate: typeof t) => { preview: string; edit: string }
-  extension: (codeMirror: FileEditorCodeMirror, rendering: FileMarkdownRendering, translate: typeof t) => Extension
+  extension?: (codeMirror: FileEditorCodeMirror, rendering: FileMarkdownRendering, translate: typeof t) => Extension
+  surface?: (props: FileEditorSurfaceProps) => ReactNode
 }

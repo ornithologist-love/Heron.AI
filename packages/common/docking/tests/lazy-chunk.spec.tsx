@@ -84,13 +84,9 @@ describe('lazyChunkComponent', () => {
 
 describe('built-in descriptor contract (render-prop functions)', () => {
   it('every heavy built-in viewer component is callable as a plain function without a chunk (returns an element)', () => {
-    const viewers = builtinViewers()
-    for (const id of ['html', 'code']) {
-      const descriptor = viewers.find(viewer => viewer.id === id)
-      expect(descriptor, id).toBeDefined()
-      // No chunk registered: calling must not throw — it returns the lazy
-      // element (the loading placeholder renders once mounted).
-      expect(() => descriptor!.component!({} as FileViewerProps), id).not.toThrow()
+    for (const { id, component } of builtinViewers()) {
+      // Before the chunk is loaded, each descriptor can create its lazy element.
+      expect(() => component!({} as FileViewerProps), id).not.toThrow()
     }
   })
 

@@ -61,11 +61,11 @@ class FakeLocale {
 const CTX = {} as Context
 const SCOPE = { sessionId: 's1', cwd: '/p' }
 const PATH = '/p/big.txt'
+const JSONL_PATH = '/p/events.jsonl'
 /** Above MAX_EDITABLE_BYTES (5 MiB): the host answers `too-large`. */
 const SIZE = 6 * 1024 * 1024
 /** A long-line refusal is far BELOW the byte limit (issue #1165). */
 const LONG_LINE_SIZE = 327 * 1024
-const PAGE = 'alpha\nbeta\n'
 
 function viewerProps(overrides: Partial<FileViewerProps> = {}): FileViewerProps {
   return {
@@ -93,15 +93,16 @@ afterEach(() => {
 })
 
 describe('TextEditor over-limit preview', () => {
-  it('renders the paged preview: notice + download link, no editor and no save', async () => {
+  it('shows oversized JSONL as numbered source with a download link', async () => {
     attachLocale(new FakeLocale())
+    const record = '{"answer":7}'
     readPage.mockResolvedValue({
-      kind: 'text', text: PAGE, offset: 0, nextOffset: SIZE, eof: true, size: SIZE, encoding: 'utf8',
+      kind: 'text', text: `${record}\n`, offset: 0, nextOffset: SIZE, eof: true, size: SIZE, encoding: 'utf8',
     })
     // The load plan's shape for a `too-large` read: size + largeFile, and no
     // content (see planFsReadOutcome).
     const { container, unmount } = renderRoot(
-      createElement(TextEditor, viewerProps({ size: SIZE, largeFile: { size: SIZE } })),
+      createElement(TextEditor, viewerProps({ path: JSONL_PATH, size: SIZE, largeFile: { size: SIZE } })),
     )
     try {
       await flush()
@@ -113,7 +114,7 @@ describe('TextEditor over-limit preview', () => {
       // (b) The download link points at the raw-bytes route.
       const link = container.querySelector('a[download]')
       expect(link, 'the over-limit preview offers the download').not.toBeNull()
-      expect(link!.getAttribute('href')).toBe(downloadUrl(SCOPE, PATH))
+      expect(link!.getAttribute('href')).toBe(downloadUrl(SCOPE, JSONL_PATH))
       expect(link!.textContent).toBe(t('downloadToView'))
       // (c) No editor is built at all: the component returns before the
       // CodeMirror host exists, which is what makes "no save" structural
@@ -123,8 +124,8 @@ describe('TextEditor over-limit preview', () => {
       expect(container.querySelector('button[aria-label="Save"]')).toBeNull()
       // The preview is live, not a placeholder: it paged the file from offset
       // 0 and renders the page it got back.
-      expect(readPage).toHaveBeenCalledWith(expect.anything(), PATH, 0)
-      expect(container.textContent).toContain('alpha')
+      expect(readPage).toHaveBeenCalledWith(expect.anything(), JSONL_PATH, 0)
+      expect(container.textContent).toContain(`1${record}`)
     } finally {
       unmount()
     }
@@ -162,15 +163,15 @@ describe('TextEditor over-limit preview', () => {
     }
   })
 
-  it('keeps the CodeMirror editor and its save button for an editable load', async () => {
+  it('opens an editable HTML file as source in the shared editor', async () => {
     attachLocale(new FakeLocale())
-    // (d) The contrast that gives the assertions above their meaning: the same
-    // component, only without `largeFile`, mounts the editor and offers save.
+    const source = '<p>Hello</p>'
     const { container, unmount } = renderRoot(
-      createElement(TextEditor, viewerProps({ content: 'hello\n', size: 6 })),
+      createElement(TextEditor, viewerProps({ path: '/p/example.html', content: source })),
     )
     try {
-      expect(container.querySelector('.cm-editor')).not.toBeNull()
+      expect(container.querySelector('.cm-content')?.textContent).toBe(source)
+      expect(container.querySelector('iframe')).toBeNull()
       expect(container.querySelector('button[aria-label="Save"]')).not.toBeNull()
       expect(readPage, 'an editable load never pages').not.toHaveBeenCalled()
     } finally {

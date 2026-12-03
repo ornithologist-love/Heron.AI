@@ -65,9 +65,6 @@ function writeSeedWorkspace(): void {
     git('commit', '-qm', `rev ${i}`)
   }
   // HTML preview assets (relative css/js resolution) and a ~300KB git patch.
-  writeFileSync(join(WORKSPACE, 'page.html'), '<!doctype html><html><head><link rel="stylesheet" href="./style.css"></head><body><h1>AUDIT PAGE</h1><script src="./app.js"></script></body></html>')
-  writeFileSync(join(WORKSPACE, 'style.css'), 'body { color: #333 }\n/*' + 'x'.repeat(20_000) + '*/\n')
-  writeFileSync(join(WORKSPACE, 'app.js'), 'window.__auditPage = 1\n//' + 'y'.repeat(20_000) + '\n')
   const huge = Array.from({ length: 20_000 }, (_, i) => `huge line ${i}`).join('\n')
   writeFileSync(join(WORKSPACE, 'huge.txt'), huge)
   git('add', '-A')
@@ -431,9 +428,6 @@ test('audit: heavy routes', async ({ page }) => {
   const abs = (name: string): string => WORKSPACE + '/' + name
   const fileUrl = (name: string): string =>
     '/sidebar/file?' + new URLSearchParams({ sessionId, path: abs(name), cwd: WORKSPACE }).toString()
-  const htmlUrl = '/sidebar/html/' + encodeURIComponent(sessionId)
-    + WORKSPACE.split('/').filter(segment => segment !== '').map(segment => '/' + encodeURIComponent(segment)).join('')
-    + '/' + encodeURIComponent('page.html')
 
   await callApi('fs.read large.txt (1.5MB)', 'fs.read', { path: 'large.txt', cwd: WORKSPACE })
   await callApi('fs.readPage large.txt', 'fs.readPage', { path: 'large.txt', offset: 0, cwd: WORKSPACE })
@@ -447,7 +441,6 @@ test('audit: heavy routes', async ({ page }) => {
   await callApi('settings.get', 'settings.get', {})
   await getRoute('GET /sidebar/file large.txt (1.5MB)', fileUrl('large.txt'))
   await getRoute('GET /sidebar/file big.md', fileUrl('big.md'))
-  await getRoute('GET /sidebar/html page.html', htmlUrl)
   await postRoute('POST /sidebar/upload 1MB', '/sidebar/upload?' + new URLSearchParams({
     sessionId, dir: WORKSPACE, relativePath: 'upload-audit.bin', cwd: WORKSPACE,
   }).toString(), { kind: 'bytes', size: 1024 * 1024 })

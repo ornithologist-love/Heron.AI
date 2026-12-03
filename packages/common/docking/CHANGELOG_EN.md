@@ -6,7 +6,7 @@
 
 ### Unreleased
 
-- Markdown files open in an editor that renders as you type. The Raw view exposes the full source and shares the same draft and undo history.
+- Markdown files open in an editor that renders as you type. Select Find or press `Ctrl+F` (`Cmd+F` on macOS) to open search in the Raw view. The code block Copy button follows the host language.
 
 - The workbench's + menu shows one Browser entry when the host provides it. Floating windows remain visible and interactive when they overlap a native browser.
 

@@ -15,7 +15,8 @@ export function openSidebarFile(
   options: { line?: number; cwd?: string } = {},
 ): void {
   const summary = ctx.sessions?.list?.getSnapshot?.()?.byId?.[sessionId]
-  const absolute = resolveAddressPath(options.cwd ?? summary?.cwd, path)
+  const cwd = options.cwd ?? summary?.cwd
+  const absolute = resolveAddressPath(cwd, path)
   const at = Math.max(absolute.lastIndexOf('/'), absolute.lastIndexOf('\\'))
   const title = at === -1 ? absolute : absolute.slice(at + 1)
   ctx.get('betterSidebar')?.openTab({
@@ -24,5 +25,5 @@ export function openSidebarFile(
     path: absolute,
     id: `editor:${absolute}`,
     ...(options.line === undefined ? {} : { line: options.line }),
-  })
+  }, { sessionId, cwd })
 }

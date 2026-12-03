@@ -322,7 +322,7 @@ export type FileFetchStrategy =
   | 'fsRead'             // text read through /sidebar/api fs.read
   | 'mediaUrl'           // the viewer gets a media URL string
   | 'custom'             // the viewer's load() fetches its own bytes
-  | 'binary-download'    // show a download button (no client-side renderer)
+  | 'binary-download'    // show the unsupported-file notice
 
 /** Props every file viewer component receives. */
 export interface FileViewerProps {
@@ -349,9 +349,8 @@ export interface FileViewerProps {
    *  the line does not apply to it), and the host stops handing it out: the
    *  line is one navigation, not a mode of the file. The host has to own that
    *  memory — a reload remounts the viewer, so a viewer that only remembers
-   *  the line inside itself would receive it again after every refresh (for
-   *  markdown/html that means re-forcing the editor open, and the reader could
-   *  never return to preview). Optional: absent means "keep handing it out". */
+   *  the line inside itself would receive it again after every refresh and
+   *  switch Markdown back to source mode. Optional: absent means "keep handing it out". */
   onLineConsumed?: () => void
   /** fsRead text content (fetchStrategy='fsRead'). Absent when the file is
    *  above the editable threshold — see {@link largeFile}. */
@@ -397,7 +396,7 @@ export interface FileViewerProps {
 
 /** The toolbar state a text editor reports to the host's merged-mode header. */
 export interface EditorToolbarState {
-  /** Whether the preview/edit mode toggle applies (markdown / html / jsonl). */
+  /** Whether the viewer exposes rendered and source modes. */
   modes: boolean
   mode: 'preview' | 'edit'
   /** Rendered and source modes share one editable buffer. */
@@ -419,9 +418,8 @@ export interface EditorToolbarControls {
   save(): void
   /**
    * Open the viewer's find panel (the header's magnifier). OPTIONAL: a viewer
-   * with no find surface omits it, and the host renders no find button. The
-   * built-in text editor flips a markdown/html/jsonl preview to edit first,
-   * because the panel lives in the CodeMirror surface (issue #1214).
+   * with no find surface omits it. The shared CodeMirror surface provides
+   * search for both rendered Markdown and ordinary text.
    */
   search?(): void
 }
@@ -686,6 +684,11 @@ export interface OpenTabSeed {
   updateExisting?: boolean
 }
 
+export interface FileOpenResult {
+  readonly tab: SidebarTab
+  readonly created: boolean
+}
+
 /**
  * The registry service published as `ctx.betterSidebar`.
  */
@@ -865,7 +868,9 @@ export interface BetterSidebarService {
    * line (a quote chip's click-through); `options.lineEnd` extends the
    * landing flash through that line, so the quoted span reads at a glance.
    */
-  openFile(scope: SessionScope, path: string, title?: string, options?: DockTabPlacement & { line?: number; lineEnd?: number }): void
+  openFile(scope: SessionScope, path: string, title?: string, options?: DockTabPlacement & { line?: number; lineEnd?: number }): FileOpenResult | Promise<FileOpenResult | undefined> | undefined
+  /** Check a path before changing an existing editor or opening a direct split. */
+  checkFileOpen?(scope: SessionScope, path: string): Promise<boolean>
   /**
    * Resolve one of the plugin's own host routes (`sidebar/api/fs.read`) into
    * an absolute URL the page can fetch even when the GUI is served under a
@@ -1012,6 +1017,7 @@ export function isMultipleTab(descriptor: Pick<TabDescriptor, 'multiple'>): bool
 export function createBetterSidebarService(
   store: SidebarStore,
   closeNativeTab?: (sessionId: string, tabId: string) => boolean,
+  resolveFileOpen?: (scope: SessionScope, path: string) => Promise<string | undefined>,
 ): BetterSidebarService {
   const tabs = new Map<string, TabDescriptor>()
   const viewers = new Map<string, FileViewerDescriptor>()
@@ -1258,7 +1264,12 @@ export function createBetterSidebarService(
     return undefined
   }
 
-  const openTab = (seed: OpenTabSeed, scope?: SessionScope, placement?: DockTabPlacement): void => {
+  const commitOpenTab = (
+    seed: OpenTabSeed,
+    scope: SessionScope,
+    placement?: DockTabPlacement,
+    beforeOpen?: (path: string) => void,
+  ): FileOpenResult | undefined => {
     // A type the user disabled in settings never opens — neither from the
     // + menu nor from derived flows (file opens, subagent auto-open,
     // external plugins). Already-open tabs keep rendering.
@@ -1270,10 +1281,9 @@ export function createBetterSidebarService(
     if (descriptor === undefined) return
     // A scope targets another session: the open lands in THAT session's
     // state (loaded on demand) without switching the UI's active session.
-    const targetSessionId = scope?.sessionId ?? store.getSnapshot().sessionId
-    if (targetSessionId === undefined) return
-    const callbackScope: SessionScope = scope ?? { sessionId: targetSessionId }
+    const targetSessionId = scope.sessionId
     const { title, path, meta } = seed
+    if (path !== undefined) beforeOpen?.(path)
     const refresh = seed.updateExisting === true && (title !== undefined || path !== undefined || meta !== undefined)
     const fields = {
       ...(title === undefined ? {} : { title }),
@@ -1281,12 +1291,12 @@ export function createBetterSidebarService(
       ...(meta === undefined ? {} : { meta }),
     }
     // Focus an already-open tab of the target session that `match` claims
-    // (any panel); false when none is open. A background open
+    // (any panel). A background open
     // (`reveal: false`) claims the match without moving focus.
-    const reuseOpen = (match: (tab: SidebarTab) => boolean): boolean => {
+    const reuseOpen = (match: (tab: SidebarTab) => boolean): SidebarTab | undefined => {
       const state = store.getSessionState(targetSessionId)
       const bottom = state === undefined ? undefined : allStateLeaves(state).flatMap(leaf => leaf.tabs).find(match)
-      if (bottom === undefined) return false
+      if (bottom === undefined) return
       const current = refresh ? { ...bottom, ...fields } : bottom
       const reveal = seed.reveal !== false
       if (refresh || reveal) {
@@ -1297,9 +1307,9 @@ export function createBetterSidebarService(
       }
       if (reveal) {
         clearUnreadFor(bottom.type, targetSessionId)
-        safeCall(() => descriptor.onActivate?.(current, callbackScope))
+        safeCall(() => descriptor.onActivate?.(current, scope))
       }
-      return true
+      return current
     }
     // A thread is one conversation across every panel. Opening its history
     // entry must not duplicate it in another panel (closing either copy
@@ -1309,14 +1319,15 @@ export function createBetterSidebarService(
       const key = descriptor.dedupeKey(candidate)
       if (key !== undefined) {
         const match = (tab: SidebarTab): boolean => tab.type === seed.type && descriptor.dedupeKey?.(tab) === key
-        if (reuseOpen(match)) return
+        const tab = reuseOpen(match)
+        if (tab !== undefined) return { tab, created: false }
       }
     }
     // Whether this open targets a session that is NOT the one on screen: a
     // targeted open must not auto-expand panels the user cannot see (the
     // expansion is about landing "in sight" for the CURRENT viewer).
     const activeSessionId = store.getSnapshot().sessionId
-    const targetsInactiveSession = scope !== undefined && scope.sessionId !== activeSessionId
+    const targetsInactiveSession = targetSessionId !== activeSessionId
     // Lifecycle capture: `created` when the open minted a NEW tab (a
     // dedupe/id-safety-net focus is an ACTIVATION, not an open).
     let created: SidebarTab | undefined
@@ -1410,10 +1421,35 @@ export function createBetterSidebarService(
     } else {
       store.reduce(reducer)
     }
-    if (created !== undefined) safeCall(() => descriptor.onOpen?.(created!, callbackScope))
+    if (created !== undefined) safeCall(() => descriptor.onOpen?.(created!, scope))
     else if (activated !== undefined && (seed.updateExisting !== true || seed.reveal !== false)) {
-      safeCall(() => descriptor.onActivate?.(activated!, callbackScope))
+      safeCall(() => descriptor.onActivate?.(activated!, scope))
     }
+    const tab = created ?? activated
+    return tab === undefined ? undefined : { tab, created: created !== undefined }
+  }
+
+  const openTabAfterCheck = (
+    seed: OpenTabSeed,
+    scope?: SessionScope,
+    placement?: DockTabPlacement,
+    beforeOpen?: (path: string) => void,
+  ): FileOpenResult | Promise<FileOpenResult | undefined> | undefined => {
+    const targetSessionId = scope?.sessionId ?? store.getSnapshot().sessionId
+    if (targetSessionId === undefined) return
+    const targetScope = scope ?? { sessionId: targetSessionId }
+    if (seed.type === 'editor' && seed.path && resolveFileOpen !== undefined && isTabEnabled(seed.type) && tabs.has(seed.type)) {
+      return resolveFileOpen(targetScope, seed.path).then(path => {
+        if (path === undefined) return
+        // The editor reads from its session scope. Keep an explicitly selected
+        // repository's resolved path so it cannot be resolved against another checkout.
+        const file = targetScope.repoRoot && path !== seed.path
+          ? { ...seed, path, id: seed.id === `editor:${seed.path}` ? `editor:${path}` : seed.id }
+          : seed
+        return commitOpenTab(file, targetScope, placement, beforeOpen)
+      })
+    }
+    return commitOpenTab(seed, targetScope, placement, beforeOpen)
   }
 
   /**
@@ -1529,15 +1565,16 @@ export function createBetterSidebarService(
    *  in line-target.ts — the host's resource parameter map declares `line`
    *  only, and smuggling a second key through host-owned params would work
    *  exactly until upstream tightened that shape. */
-  const openFile = (scope: SessionScope, path: string, title?: string, options?: DockTabPlacement & { line?: number; lineEnd?: number }): void => {
-    if (options?.line !== undefined) armLineEnd(path, options.line, options.lineEnd)
-    openTab({
+  const openFile: BetterSidebarService['openFile'] = (scope, path, title, options) => {
+    const line = options?.line
+    const placement = options?.paneId !== undefined || options?.destination !== undefined || options?.preferNewPane ? options : undefined
+    return openTabAfterCheck({
       type: 'editor',
       title: title ?? baseNameOf(path),
       path,
       id: `editor:${path}`,
-      ...(options?.line === undefined ? {} : { line: options.line }),
-    }, scope, options?.paneId !== undefined || options?.destination !== undefined || options?.preferNewPane ? options : undefined)
+      ...(line === undefined ? {} : { line }),
+    }, scope, placement, line === undefined ? undefined : openedPath => armLineEnd(openedPath, line, options?.lineEnd))
   }
 
   const service: BetterSidebarService = {
@@ -1560,7 +1597,7 @@ export function createBetterSidebarService(
     isTabEnabled,
     isViewerEnabled,
     matchFileViewer,
-    openTab,
+    openTab: (seed, scope, placement) => { void openTabAfterCheck(seed, scope, placement) },
     closeTab,
     hasTab: (tabId, sessionId) => {
       const state = store.getSessionState(sessionId)
@@ -1574,6 +1611,7 @@ export function createBetterSidebarService(
     updateTab,
     activateTab,
     openFile,
+    checkFileOpen: resolveFileOpen === undefined ? undefined : async (scope, path) => await resolveFileOpen(scope, path) !== undefined,
     hostRouteUrl: (path: string): string => resolveHostRoute(path).href,
     clearUnread: clearUnreadFor,
   }

@@ -9,8 +9,7 @@
  * diff tab via the shell.
  *
  * The pane's views are TABS, one per question: `content` answers "what is in
- * the file" (every read op, and the rendered view for md/html/pdf ops — the
- * plugin's renderers no longer hide behind a toggle inside the diff view),
+ * the file" (every read op and the rendered view for Markdown ops),
  * `diff` answers "what changed" (git targets, write/edit ops), and extra
  * views the caller hosts (the graph commit's `details` card) sit ahead of
  * both. A read op has no `diff` tab — nothing changed. With one or zero tabs
@@ -25,16 +24,14 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { IconCloseOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconShareOutlineRegular, MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '../../context-types.ts'
 import type { SessionScope } from '../api.ts'
-import { api, htmlUrl } from '../api.ts'
+import { api } from '../api.ts'
 import { hostHttpBase } from '../desktop-env.ts'
 import { t } from '../locales.ts'
 import { baseName } from '../paths.ts'
 import { resolveSidebarPath } from '../paths.ts'
-import { HtmlPreviewFrame } from '../HtmlPreviewFrame.tsx'
 import type { SidebarDiffRef, SidebarTab } from '../state.ts'
 import { DiffRows, ReadRows } from '../diff/DiffRows.tsx'
-import { PdfView } from '../PdfView.tsx'
-import { BinaryDownload } from '../binary-download.tsx'
+import { UnsupportedFile } from '../unsupported-file.tsx'
 import { DiffFiles } from '../diff/DiffFiles.tsx'
 import { langOfPath } from '../diff/highlight.ts'
 import { buildDiffSegments, diffLines, diffStats, parseUnifiedDiff, unifiedSegments, type DiffRow } from '../diff/rows.ts'
@@ -94,22 +91,6 @@ function diffOf(op: FileOp, prior: string | undefined): readonly DiffRow[] {
     return diffLines(old ?? '', content)
   }
   return []
-}
-
-/** The render view of one html op target: the route-src iframe. Extracted
- *  (and exported) so the always-sandboxed contract is pinned directly by the
- *  sandbox spec — this surface has NO no-sandbox escape hatch. */
-export function HtmlRenderPreview(props: { src: string; title: string }) {
-  return (
-    <div className={css.htmlPane}>
-      <HtmlPreviewFrame
-        className={css.htmlFrame}
-        title={props.title}
-        src={props.src}
-        sandboxed
-      />
-    </div>
-  )
 }
 
 /** One header pill toggle — the redaction / reading / render toggles share the
@@ -294,21 +275,13 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
    *  file (the plugin's renderers are the reason the content tab exists). */
   const renderable = (target.kind === 'op' && !target.op.isError) || gitWorktree !== null
   const mdOp = renderable && /\.(md|markdown|mdx)$/i.test(targetPath)
-  const htmlOp = renderable && /\.(html?)$/i.test(targetPath)
-  const pdfOp = renderable && /\.pdf$/i.test(targetPath)
-  /** Source vs rendered inside the CONTENT tab. Markdown starts rendered (the
-   *  sanitized MarkdownText is the point of the tab); html starts on SOURCE —
-   *  selecting a row must never auto-load an iframe without an explicit click
-   *  (the sandbox spec pins this). */
-  const [contentRaw, setContentRaw] = useState(htmlOp)
+  const [contentRaw, setContentRaw] = useState(false)
   const opKind = target.kind === 'op' ? target.op.kind : null
   const opError = target.kind === 'op' && target.op.isError
-  /** What this target can offer: every read op has a content view, md/html/pdf
-   *  ops have one whatever they did, and a git WORKTREE file has one too (the
-   *  file itself, next to its patch). */
+  /** Read operations, Markdown operations, and worktree files offer a content view. */
   const hasContentTab = target.kind === 'git'
     ? target.ref.kind === 'worktree'
-    : opKind !== null && !opError && (opKind === 'read' || mdOp || htmlOp || pdfOp)
+    : opKind !== null && !opError && (opKind === 'read' || mdOp)
   const hasDiffTab = target.kind === 'git' || (opKind !== null && (opKind !== 'read' || opError))
   /** The host may PIN the tab set (the changes tab pins details/content/diff
    *  so the panel is identical in every lens); otherwise the set is composed
@@ -434,9 +407,7 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
     }
     return ''
   }, [gitWorktree, target.kind, op, prior, gitContent])
-  /** The display path (for the language highlighter) and the resolved path the
-   *  media/html routes need — a child-repo path is relative to its repo root,
-   *  exactly as the diff loader resolves it. */
+  /** The display path for highlighting and the full path for opening the file or resolving Markdown assets. */
   const contentPath = targetPath
   const contentAbs = useMemo(
     () => (gitWorktree !== null
@@ -456,10 +427,6 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
   const contentText = useMemo(
     () => (mdOp && !contentRaw ? contentSrc : ''),
     [mdOp, contentRaw, contentSrc],
-  )
-  const htmlRenderSrc = useMemo(
-    () => (htmlOp && contentAbs !== '' ? htmlUrl(scope, contentAbs) : ''),
-    [htmlOp, scope, contentAbs],
   )
 
   /**
@@ -569,46 +536,32 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
     )
   }
 
-  /** Which rendering the content view uses. Resolved up front so this stays a
-   *  single switch (an aliased-condition narrowing would turn `target` into
-   *  `never` in the remaining branch). */
-  const contentView: 'pdf' | 'html' | 'md' | 'source' =
-    pdfOp && contentAbs !== '' ? 'pdf'
-      : htmlOp && !contentRaw && htmlRenderSrc !== '' ? 'html'
-        : mdOp && !contentRaw && contentText !== '' ? 'md'
-          : 'source'
-  /** The `content` tab's body: the plugin's rendered view for md/html/pdf
-   *  (with the source toggle for md/html), line-numbered source otherwise, and
-   *  the worktree file itself for a git target — the diff tab keeps the patch. */
-  const contentBody = (
-    contentView === 'pdf'
-      ? (
-        <div className={css.htmlPane}>
-          <PdfView scope={scope} path={contentAbs} title={title} />
-        </div>
-      )
-      : contentView === 'html'
-        ? <HtmlRenderPreview src={htmlRenderSrc} title={title} />
-        : contentView === 'md'
-          ? <MdReadingView text={contentText} ctx={ctx} scope={scope} path={contentPath} filePath={contentAbs !== '' ? contentAbs : contentPath} />
-          : gitWorktree !== null
-            ? (gitContent.status === 'loading' || gitContent.status === 'idle'
-              ? <div className={css.paneBody}><Notice kind="loading" tone="page">{t('loading')}</Notice></div>
-              : gitContent.status === 'error'
-                ? <div className={css.paneBody}><Notice kind="error">{t('diffLoadError')}: {gitContent.error}</Notice></div>
-                : gitContent.status === 'binary' || gitContent.status === 'large'
-                  ? <div className={css.paneBody}><BinaryDownload scope={scope} path={contentAbs} /></div>
-                  : (
-                    <div className={css.paneBody}>
-                      <ReadRows lines={contentLines} lang={langOfPath(gitWorktree.path)} />
-                    </div>
-                  ))
-            : (
-              <div className={css.paneBody}>
-                <ReadRows lines={opKind === 'read' ? opReadLines : contentLines} lang={opLang} />
-              </div>
-            )
-  )
+  let contentBody: ReactNode
+  if (contentText !== '') {
+    contentBody = <MdReadingView text={contentText} ctx={ctx} scope={scope} path={contentPath} filePath={contentAbs || contentPath} />
+  } else if (gitWorktree === null) {
+    contentBody = <div className={css.paneBody}>
+      <ReadRows lines={opKind === 'read' ? opReadLines : contentLines} lang={opLang} />
+    </div>
+  } else {
+    switch (gitContent.status) {
+      case 'idle':
+      case 'loading':
+        contentBody = <div className={css.paneBody}><Notice kind="loading" tone="page">{t('loading')}</Notice></div>
+        break
+      case 'error':
+        contentBody = <div className={css.paneBody}><Notice kind="error">{t('diffLoadError')}: {gitContent.error}</Notice></div>
+        break
+      case 'binary':
+        contentBody = <UnsupportedFile />
+        break
+      case 'large':
+        contentBody = <PaneEmpty text={t('changesNoContent')} />
+        break
+      case 'text':
+        contentBody = <div className={css.paneBody}><ReadRows lines={contentLines} lang={langOfPath(gitWorktree.path)} /></div>
+    }
+  }
 
   return (
     <div className={css.diffPane} style={{ height: paneHeight }}>
@@ -687,13 +640,6 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
           <PaneToggle
             on={!contentRaw}
             label={t(contentRaw ? 'changesMdReading' : 'changesMdRaw')}
-            onClick={() => { setContentRaw(value => !value) }}
-          />
-        )}
-        {active === 'content' && htmlOp && (
-          <PaneToggle
-            on={!contentRaw}
-            label={t(contentRaw ? 'changesHtmlRender' : 'changesHtmlRaw')}
             onClick={() => { setContentRaw(value => !value) }}
           />
         )}

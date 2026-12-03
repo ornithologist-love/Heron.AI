@@ -1,9 +1,8 @@
 /**
  * Find-in-file spec (Cmd/Ctrl+F): the editor wires CodeMirror's search
- * extension into EVERY TextEditor view — the extension list is shared by the
- * code and Markdown viewers, so Markdown's rendered and source modes both
- * get the panel while keeping the same CodeMirror document
- * without it. Covers the three promises of the feature:
+ * extension into the CodeMirror source editor. Find switches a rendered
+ * Markdown document to source before opening that editor's search panel.
+ * Covers these behaviors:
  *
  *  - the extensions carry the upstream search extension + keymap (Mod-f
  *    open, Mod-g / Shift-Mod-g next/previous, Escape close),
@@ -16,14 +15,14 @@
  *    reconfigure), while the editor's own Mod-s save binding still fires.
  */
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { EditorState } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import './browser-globals.ts'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { TextEditor } from './markdown-editor-fixture.tsx'
+import { stubMarkdownRangeLayout, TextEditor } from './markdown-editor-fixture.tsx'
 import { cmSearchExtensions } from '../src/client/cm-search.ts'
 import { createSidebarStore } from '../src/client/state.ts'
 import { attachLocale } from '../src/client/locales.ts'
@@ -31,6 +30,7 @@ import { api } from '../src/client/api.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerProps } from '../src/client/service.ts'
 
 setupReactAct()
+beforeAll(stubMarkdownRangeLayout)
 
 /** Minimal structural fake of the DSH LocaleService face (live-switchable). */
 class FakeLocale {
@@ -134,11 +134,7 @@ describe('editor find-in-file (Cmd/Ctrl+F)', () => {
     unmount()
   })
 
-  it('exposes find through the host toolbar in rendered Markdown', () => {
-    // With `toolbar: 'host'` the viewer renders NO self toolbar — the header of
-    // EditorHost does — so the registered `search` command is the whole find
-    // entry for the merged editor. The command must do what the self-toolbar
-    // button does: open the panel in the current CodeMirror view.
+  it.each(['toolbar', 'shortcut'])('opens source search from the %s in rendered Markdown', async (entry) => {
     let controls: EditorToolbarControls | null = null
     const reported: EditorToolbarState[] = []
     const props: FileViewerProps = {
@@ -160,9 +156,19 @@ describe('editor find-in-file (Cmd/Ctrl+F)', () => {
       expect(controls, 'the viewer registers its toolbar commands').not.toBeNull()
       expect(controls!.search, 'the host header receives a find command').toBeTypeOf('function')
 
-      act(() => { controls!.search!() })
+      expect(reported.at(-1)?.mode).toBe('preview')
+      if (entry === 'toolbar') {
+        act(() => { controls!.search!() })
+      } else {
+        const editor = await vi.waitFor(() => {
+          const target = container.querySelector('.ksf-crepe-host [contenteditable="true"]')
+          if (!target) throw new Error('rendered Markdown is still loading')
+          return target
+        })
+        press(editor, 'f', { ctrlKey: true })
+      }
       expect(searchField(container), 'the command opens the search panel').not.toBeNull()
-      expect(reported[reported.length - 1]?.mode).toBe('preview')
+      expect(reported.at(-1)?.mode).toBe('edit')
     } finally {
       unmount()
     }

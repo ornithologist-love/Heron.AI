@@ -1,0 +1,217 @@
+/* Ksf Web Markdown typography & color palette for Milkdown Crepe.
+ * Follows the host DSH light/dark scheme via .ksf-crepe-light / .ksf-crepe-dark. */
+
+.ksf-crepe-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 24px 48px;
+}
+
+.ksf-crepe-light {
+  --dk-md-text: var(--dsw-alias-label-primary, #181b19);
+  --dk-md-text-strong: var(--dsw-alias-label-primary, #181b19);
+  --dk-md-text-muted: var(--dsw-alias-label-secondary, #575d57);
+  --dk-md-surface: transparent;
+  --dk-md-surface-soft: var(--dsw-alias-bg-layer-1, #f8f9f6);
+  --dk-md-surface-muted: var(--dsw-alias-bg-layer-2, #f1f3ee);
+  --dk-md-border: var(--dsw-alias-border-l1, #e3e7e0);
+  --dk-md-border-strong: var(--dsw-alias-border-l2, #cdd2c9);
+  --dk-md-link: #28745b;
+  --dk-md-link-hover: #22664f;
+  --dk-md-code-bg: #1e293b;
+  --dk-md-code-text: #e2e8f0;
+  --dk-md-inline-code-bg: #f1f5f9;
+  --dk-md-inline-code-text: #be123c;
+  --dk-md-inline-code-border: #e2e8f0;
+  --dk-md-blockquote-bg: color-mix(in srgb, #28745b 7%, #ffffff);
+  --dk-md-table-head-bg: #f1f3ee;
+  --dk-md-table-row-alt: #f8f9f6;
+  --dk-md-font-code: var(--ds-font-family-code, 'Consolas', 'Cascadia Code', 'Monaco', monospace);
+}
+
+.ksf-crepe-dark {
+  --dk-md-text: var(--dsw-alias-label-primary, #eeeeec);
+  --dk-md-text-strong: var(--dsw-alias-label-primary, #eeeeec);
+  --dk-md-text-muted: var(--dsw-alias-label-secondary, #b8b8b2);
+  --dk-md-surface: transparent;
+  --dk-md-surface-soft: var(--dsw-alias-bg-layer-1, #252524);
+  --dk-md-surface-muted: var(--dsw-alias-bg-layer-2, #353533);
+  --dk-md-border: var(--dsw-alias-border-l1, #3b3b38);
+  --dk-md-border-strong: var(--dsw-alias-border-l2, #75756f);
+  --dk-md-link: #92c5a7;
+  --dk-md-link-hover: #07c160;
+  --dk-md-code-bg: #0f172a;
+  --dk-md-code-text: #e5e7eb;
+  --dk-md-inline-code-bg: rgba(64, 64, 61, 0.72);
+  --dk-md-inline-code-text: #fda4af;
+  --dk-md-inline-code-border: #3b3b38;
+  --dk-md-blockquote-bg: color-mix(in srgb, #92c5a7 11%, #2c2c2a);
+  --dk-md-table-head-bg: #353533;
+  --dk-md-table-row-alt: rgba(37, 37, 36, 0.75);
+  --dk-md-font-code: var(--ds-font-family-code, 'Consolas', 'Cascadia Code', 'Monaco', monospace);
+}
+
+.ksf-crepe-host .milkdown {
+  --crepe-color-background: var(--dk-md-surface);
+  --crepe-color-on-background: var(--dk-md-text);
+  --crepe-color-surface: var(--dk-md-surface-soft);
+  --crepe-color-surface-low: var(--dk-md-surface-muted);
+  --crepe-color-on-surface: var(--dk-md-text);
+  --crepe-color-on-surface-variant: var(--dk-md-text-muted);
+  --crepe-color-outline: var(--dk-md-border-strong);
+  --crepe-color-primary: var(--dk-md-link);
+  --crepe-color-inline-code: var(--dk-md-inline-code-text);
+  --crepe-color-inline-area: var(--dk-md-inline-code-bg);
+  --crepe-base-font-size: 15px;
+  --crepe-font-title: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  --crepe-font-default: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  --crepe-font-code: var(--dk-md-font-code);
+  max-width: 860px;
+  margin: 0 auto;
+  background: transparent;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror {
+  padding: 16px 24px 60px;
+  line-height: 1.8;
+  font-size: 15px;
+  color: var(--dk-md-text);
+  outline: none;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h1 {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 28px 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--dk-md-border);
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h2 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 24px 0 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--dk-md-border);
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 20px 0 10px;
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h4 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 18px 0 8px;
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h5 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror h6 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+  color: var(--dk-md-text-muted);
+}
+
+.ksf-crepe-host .milkdown .ProseMirror a {
+  color: var(--dk-md-link);
+  text-decoration: none;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror a:hover {
+  color: var(--dk-md-link-hover);
+  text-decoration: underline;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror blockquote {
+  border-left: 4px solid var(--dk-md-link);
+  padding: 12px 20px;
+  margin: 18px 0;
+  background-color: var(--dk-md-blockquote-bg);
+  color: var(--dk-md-text-muted);
+  font-style: italic;
+  border-radius: 0 6px 6px 0;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror blockquote::before {
+  display: none;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror hr {
+  border: none;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--dk-md-border-strong), transparent);
+  margin: 28px 0;
+}
+
+.ksf-crepe-host .milkdown .ProseMirror code {
+  background-color: var(--dk-md-inline-code-bg);
+  color: var(--dk-md-inline-code-text);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  font-family: var(--dk-md-font-code);
+  border: 1px solid var(--dk-md-inline-code-border);
+}
+
+.ksf-crepe-host .milkdown .milkdown-code-block {
+  background-color: var(--dk-md-code-bg);
+  color: var(--dk-md-code-text);
+  border-radius: 8px;
+  border: 1px solid var(--dk-md-border);
+}
+
+.ksf-crepe-host .milkdown .milkdown-code-block .cm-editor {
+  background-color: var(--dk-md-code-bg);
+  color: var(--dk-md-code-text);
+  font-family: var(--dk-md-font-code);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ksf-crepe-host .milkdown .milkdown-code-block pre code {
+  background: transparent;
+  color: inherit;
+  border: none;
+  padding: 0;
+}
+
+.ksf-crepe-host .milkdown .milkdown-table-block table {
+  border: 1px solid var(--dk-md-border);
+  border-radius: 8px;
+}
+
+.ksf-crepe-host .milkdown .milkdown-table-block th {
+  background-color: var(--dk-md-table-head-bg);
+  color: var(--dk-md-text-strong);
+}
+
+.ksf-crepe-host .milkdown .milkdown-table-block tr:nth-child(even) td {
+  background-color: var(--dk-md-table-row-alt);
+}
+
+.ksf-crepe-mermaid,
+.ksf-crepe-svg {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+  overflow-x: auto;
+}
+
+.ksf-crepe-svg svg {
+  max-width: 100%;
+  height: auto;
+}

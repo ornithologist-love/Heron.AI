@@ -95,7 +95,7 @@ describe('native Connection admission', () => {
     try {
       expect(mounted.routes.map(route => route.path)).toEqual([
         '/sidebar/api', '/sidebar/upload', '/sidebar/write', '/sidebar/bundle',
-        '/sidebar/archive', '/sidebar/file', '/sidebar/html',
+        '/sidebar/archive', '/sidebar/file',
       ])
       expect(mounted.upgrades.map(route => route.path)).toEqual([
         '/sidebar/ws/agent-opens', '/sidebar/ws/fs-watch',

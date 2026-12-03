@@ -29,9 +29,9 @@ import { Button, IconCheckOutlineRegular, IconFolderOpenRegular, IconRefreshOutl
 import type { Context } from '../context-types.ts'
 import type { EditLimitReason } from '../editor-limits.ts'
 import { api, mediaUrl, SidebarApiError, type SessionScope } from './api.ts'
-import { BinaryDownload } from './binary-download.tsx'
+import { UnsupportedFile } from './unsupported-file.tsx'
 import { isDirectoryReadError, planFirstMatch, planFsReadOutcome, type EditorLoadAction } from './editor-load.ts'
-import { isWindowsAbsolutePath, markdownPathRepairCandidates } from './markdown-path-repair.ts'
+import { markdownPathRepairCandidates } from './markdown-path-repair.ts'
 import { clearDraftBackup } from './editor-draft-backup.ts'
 import { clearEditorDirty, isEditorDirty, setEditorDirty } from './editor-dirty.ts'
 import { baseName } from './FileTree.tsx'
@@ -80,7 +80,7 @@ interface LineNav { key: string; nonce: number | null; end?: number }
 
 type EditorLoad =
   | { status: 'loading' }
-  | { status: 'error'; message: string; fileNotFound?: boolean; windowsAbsolutePath?: boolean; repairStatus?: 'searching' | 'done'; repairMatches?: string[]; repairError?: string }
+  | { status: 'error'; message: string; fileNotFound?: boolean; repairStatus?: 'searching' | 'done'; repairMatches?: string[]; repairError?: string }
   | { status: 'ready'; viewer: FileViewerDescriptor; content?: string; size?: number; largeFile?: { size: number; reason?: EditLimitReason }; mtimeMs?: number; mediaUrl?: string; customData?: unknown }
   | { status: 'binary' }
 
@@ -206,14 +206,10 @@ export function EditorHost(props: {
   //
   // `tab.line` is one navigation, but the record keeps it for as long as the
   // tab is open (the host re-delivers its navigation on every notification).
-  // The viewer cannot own that memory: a reload REMOUNTS it — this host swaps
-  // in the loading row — and a fresh instance starts at preview mode with an
-  // empty journal, so it would apply the same line again. For markdown/html
-  // that means re-forcing the file into the editor, and since the preview
-  // button reloads by design (#167 part B), the reader could never get back to
-  // preview. This host survives every reload, so the spent line is remembered
-  // here; the key carries the line, so a NEW reference re-arms it, and a file
-  // switch drops it (coming back to a file is a fresh open).
+  // Reloading remounts the viewer and starts a fresh CodeMirror document.
+  // Remember the spent line here so a reload does not jump again or switch
+  // rendered Markdown into source mode. A fresh reference re-arms the jump,
+  // and switching files clears it.
   //
   // The identity is (key, nonce), not just the key: a SECOND click on the same
   // chip names the same `path#line`, and the host's navigation drops it (its
@@ -303,6 +299,8 @@ export function EditorHost(props: {
   // The plugin's own service (native-tab opens, "open to the side"): absent in
   // stripped-down hosts, where every flow degrades to the bottom workbench.
   const service = ctx.get('betterSidebar')
+  const navigation = useRef({ epoch: 0, request: 0 })
+  useLayoutEffect(() => () => { navigation.current.epoch++ }, [ctx, scope.sessionId, scope.cwd, tab.id, path])
   // The file tree's "open with" configuration (pluginSettings['editor']): a
   // blob subscription, so a pin click or a settings-page edit re-renders the
   // menu immediately. The parsed config also drives which targets are shown
@@ -326,33 +324,33 @@ export function EditorHost(props: {
   const treeOnly = showEmpty && !inPlace
   const folderRoot = isDir ? path : undefined
 
-  /**
-   * Open a file from THIS window (tree click / search row / path input):
-   * merged mode switches this tab in place (stable id, meta survives);
-   * split mode opens a per-path dedupe tab through openSidebarFile.
-   *
-   * A file another native tab type claims (a `.drawio` canvas, say) diverts
-   * to THAT type's tab in BOTH modes (#695) — an in-place switch would
-   * swallow it into this plugin's editor, and the claiming type could never
-   * render from the tree. Both helpers fall back verbatim for every other
-   * file, so the editor keeps exactly its previous behavior.
-   */
-  const openFile = (absolute: string): void => {
-    if (inPlace) {
-      // An in-place switch remounts the viewer, and the draft lives only in
-      // that instance — ask before dropping it, reading the same dirty
-      // registry the tab close uses. Re-opening the current path is not a
-      // switch.
+  /** Switch this editor's path while keeping its tab id and layout. */
+  const replaceFilePath = (absolute: string): void => {
+    if (service === undefined) return
+    const { epoch } = navigation.current
+    const request = ++navigation.current.request
+    const replace = (): void => {
+      if (navigation.current.epoch !== epoch || navigation.current.request !== request) return
+      if (service.checkFileOpen !== undefined) {
+        const state = store.getSessionState(scope.sessionId)
+        const current = state && stateLeafWithTab(state, tab.id)?.leaf.tabs.find(candidate => candidate.id === tab.id)
+        if (current === undefined || (current.path ?? '') !== path) return
+      }
+      // Confirm after checking the target so a failed open keeps the draft.
       if (absolute !== path && isEditorDirty(tab.id, scope.sessionId)) {
         if (!confirmDiscard(t('switchUnsavedConfirm'))) return
-        // The confirmed switch discards the live draft: drop its durable
-        // backup too, or the next open would offer the discarded bytes back.
         clearDraftBackup(scope.sessionId, path)
       }
-      ctx.get('betterSidebar')?.updateTab(tab.id, { path: absolute, title: baseName(absolute) }, scope.sessionId)
-    } else {
-      openSidebarFile(ctx, scope.sessionId, absolute, { cwd: scope.cwd })
+      service.updateTab(tab.id, { path: absolute, title: baseName(absolute) }, scope.sessionId)
     }
+    if (service.checkFileOpen === undefined) replace()
+    else void service.checkFileOpen(scope, absolute).then(allowed => { if (allowed) replace() })
+  }
+
+  /** Tree clicks, search rows and the path field use the configured editor layout. */
+  const openFile = (absolute: string): void => {
+    if (inPlace) replaceFilePath(absolute)
+    else openSidebarFile(ctx, scope.sessionId, absolute, { cwd: scope.cwd })
   }
 
   /** The context menu's explicit "new tab" escape (per-path dedupe). */
@@ -375,8 +373,10 @@ export function EditorHost(props: {
       service.openTab({ type: 'editor', path: absolute, target: 'side' }, scope)
       return
     }
-    store.reduce((state) => {
+    const { epoch } = navigation.current
+    const open = (): void => store.reduce((state) => {
       const loc = stateLeafWithTab(state, tab.id)
+      if (service?.checkFileOpen !== undefined && loc === undefined) return state
       const fresh: SidebarTab = {
         id: mintTabId(),
         type: 'editor',
@@ -385,6 +385,10 @@ export function EditorHost(props: {
         meta: { treeOpen: false },
       }
       return openTabBeside(state, loc?.side ?? DEFAULT_PANEL_SIDE, fresh, 'row', loc?.leaf.id)
+    })
+    if (service?.checkFileOpen === undefined) open()
+    else void service.checkFileOpen(scope, absolute).then(allowed => {
+      if (allowed && navigation.current.epoch === epoch && store.getSnapshot().sessionId === scope.sessionId) open()
     })
   }
 
@@ -435,7 +439,7 @@ export function EditorHost(props: {
 
   // The viewer's toolbar, hoisted into THIS header: the text editor reports
   // its state and registers its commands (both null/absent for viewers
-  // without a toolbar — image, pdf, binary download).
+  // without a toolbar, such as an unsupported file or an external viewer).
   const [toolbar, setToolbar] = useState<EditorToolbarState | null>(null)
   const controlsRef = useRef<EditorToolbarControls | null>(null)
   const onToolbarState = useCallback((next: EditorToolbarState) => {
@@ -621,7 +625,6 @@ export function EditorHost(props: {
               status: 'error',
               message,
               fileNotFound: true,
-              windowsAbsolutePath: isWindowsAbsolutePath(path),
               ...(candidates.length > 0 ? { repairStatus: 'searching' as const } : {}),
             })
             if (candidates.length === 0) return
@@ -644,7 +647,6 @@ export function EditorHost(props: {
                 status: 'error',
                 message,
                 fileNotFound: true,
-                windowsAbsolutePath: true,
                 repairStatus: 'done',
                 repairError: repairError instanceof Error ? repairError.message : String(repairError),
               })
@@ -661,7 +663,7 @@ export function EditorHost(props: {
                 return
               }
             }
-            setLoad({ status: 'error', message, fileNotFound: true, windowsAbsolutePath: true, repairStatus: 'done', repairMatches })
+            setLoad({ status: 'error', message, fileNotFound: true, repairStatus: 'done', repairMatches })
           })
           return
       }
@@ -911,20 +913,16 @@ export function EditorHost(props: {
           {!showEmpty && load.status === 'error' && (
             <div className={css.editorError} role="alert">
               <div>{load.fileNotFound ? t('editorFileNotFound', { path }) : load.message}</div>
-              {load.fileNotFound && load.windowsAbsolutePath && (
-                <div className={css.editorErrorHint}>{t('editorMarkdownPathHint')}</div>
-              )}
               {load.repairStatus === 'searching' && <div className={css.editorErrorHint}>{t('editorPathRepairSearching')}</div>}
               {load.repairStatus === 'done' && load.repairMatches?.length === 0 && (
                 <div className={css.editorErrorHint}>{t('editorPathRepairNone')}</div>
               )}
               {load.repairMatches !== undefined && load.repairMatches.length > 0 && (
                 <div className={css.editorErrorCandidates}>
+                  <div className={css.editorErrorHint}>{t('editorMarkdownPathHint')}</div>
                   <div>{t('editorPathRepairChoices')}</div>
                   {load.repairMatches.map(candidate => (
-                    <Button key={candidate} variant="outline" onClick={() => {
-                      ctx.get('betterSidebar')?.updateTab(tab.id, { path: candidate, title: baseName(candidate) }, scope.sessionId)
-                    }}>
+                    <Button key={candidate} variant="outline" onClick={() => replaceFilePath(candidate)}>
                       {candidate}
                     </Button>
                   ))}
@@ -953,14 +951,13 @@ export function EditorHost(props: {
               {fileErrorAction !== null && <div className={css.editorErrorHint} role="status">{fileErrorAction}</div>}
             </div>
           )}
-          {!showEmpty && load.status === 'binary' && <BinaryDownload scope={scope} path={path} />}
+          {!showEmpty && load.status === 'binary' && <UnsupportedFile />}
           {!showEmpty && load.status === 'ready' && createElement(load.viewer.component ?? LazyTextEditor, {
             ctx, store, scope, path, title,
             viewerId: load.viewer.id,
             textEditor: load.viewer.textEditor,
-            // The reference's landing line, if the address carried one (#826)
-            // AND this open has not spent it yet. Only the text viewer acts on
-            // it; a markdown/html/image viewer gets the field and ignores it.
+            // The shared text editor consumes the landing line once per open.
+            // External viewer components may use the same navigation fields.
             line: isFreshLine ? tab.line : undefined,
             // The quoted span's end, when the open armed one (the landing
             // flash). Viewers without a flash ignore it.

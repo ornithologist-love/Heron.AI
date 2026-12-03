@@ -12,7 +12,7 @@
 | devDependencies | 每条 DSH 包精确钉 `0.2.2-rc.2`（**30 条**：0.2.2-rc.2 新增的传递 peer `@deepseek-ai/dsh-error` 已提升进 devDependencies） |
 | 伴随依赖 | Cordis peer `^4.1.0` / dev `4.1.0`、group `~1.1.0`、schemastery `~3.19.0` 解析、include `1.1.0` |
 | `engines.dsh` | **`>=0.2.2-rc.3 <0.3.0`**（package.json 与 `dsh.plugin.json` 同值；字段存在时宿主只按它判定，peer 不再参与） |
-| 守护测试 | tests/market-manifest.spec.ts（peer 形状）+ tests/dsh-baseline.spec.ts（CI / 脚本 / 文档同版） |
+| 守护测试 | tests/market-manifest.spec.ts（peer 形状）+ tests/dsh-baseline.spec.ts（依赖与挂载脚本的版本） |
 
 14 条 peer 里包含 `dsh-client-ui-input-trigger`（划选引用 chip 的 `ctx.inputTriggers` 服务）；新增 peer 必须同批更新 AGENTS、本文件、指南与 README 的计数。
 
@@ -43,7 +43,7 @@
 2. 扫宿主包产物的**裸 import 差集**——`pnpm peers check` 看不到这类失败（0.1.7 线是 `zustand` / `immer`）。
 3. 对消费的宿主包做**类型面 diff**（重点 ui-primitives / dsh-session / sidebar-right），确认导出只增不减。
 4. 复查**会话格式版本**、`SUBAGENT_DESCRIPTOR_VERSION`、web profile 的 inject 列表。
-5. 同批同步：CI 钉版（.github/workflows/ci.yml）、scripts/e2e-common.sh、**scripts/install.sh / install.ps1**（随包发布、直接给用户 npx 命令）、README / README_ZH / 指南 / 本文件 / AGENTS 的版本行；tests/dsh-baseline.spec.ts 与 tests/market-manifest.spec.ts 跟着改。
+5. 同批同步 Heron.AI 的宿主基线、挂载测试与独立安装脚本，以及对应的版本检查。
 
 ### 用户 profile 侧
 
@@ -77,7 +77,7 @@
 - rc.3 与本插件消费面的源码差异只有 `@deepseek-ai/dsh-client-ui-primitives` 的 `src/icons/artwork.ts`（+1）与 `src/icons/index.tsx`（+6）；其余是各包 `package.json` 版本、CI、桌面更新重启状态和无关的 DeepSeek 会话导入功能。`Menu` / `ui-sidebar-right` / `dsh-session` / `dsh-tools` / `dsh-agent` / `dsh-client-ui-*` 的 API 没有变化。
 - 因此 `peerDependencies` 的 `^0.2.2-rc.2` 同时接受 rc.2 与 rc.3；实际安装下限由 `package.json#engines.dsh`（`>=0.2.2-rc.3 <0.3.0`）独立裁决，即 rc.3 起；**不新增任何运行时兼容代码**。
 - 验证结果（2026-11-16）：临时 worktree 把 devDependencies 的 30 条 DSH 包升到 `0.2.2-rc.3`（不提交）后，`typecheck` / `build` / `check:consumer-types` 通过；全量单测 302/303 文件、3,517 例通过——唯一失败是 `tests/dsh-baseline.spec.ts` 仍断言 dev 钉版为 rc.2（临时升版导致，属于验证环境而非代码）；rc.3 宿主真实挂载 26 通过 / 6 跳过。rc.2 宿主同样 26 通过 / 6 跳过。
-- 结论：当前构建服务 **0.2.2-rc.2 与 rc.3 两条 RC**；dev 钉版与 CI 仍保持 rc.2 基线；安装下限由 `engines.dsh` 裁决为 rc.3 起（见 §1）。
+- 结论：当前构建服务 **0.2.2-rc.2 与 rc.3 两条 RC**；上游开发环境仍固定 rc.2；安装下限由 `engines.dsh` 裁决为 rc.3 起（见 §1）。
 
 ## 9. 适配记录索引
 

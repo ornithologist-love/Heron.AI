@@ -1,14 +1,7 @@
 /**
- * Built-in registration tests: the plugin registers 6 tabs and 4 file
- * viewers through the same service external plugins use (dogfooding);
- * the catch-all `code` viewer and the html sandbox settings pin the
- * registry's behavior. The read-only previews (image / pdf /
- * binary-download) were yielded to the host's own document preview
- * (DSH 0.1.7 `ui-sidebar-documentpreview`) and legacy Office
- * doc/xls/ppt now fall through to the host too. (Office previews were
- * already NOT built in — they moved to the recommended office plugin,
- * see src/client/plugins-viewers.ts.) The git tab is the unified changes
- * tab (git lens + session lens, PR #471's file-trace merged in).
+ * Docking registers its built-in tabs and Code file viewer through the
+ * same service that plugins use. The git tab combines the Git and session
+ * changes views.
  *
  * `terminal-bottom` (#774) is the sixth: the plugin's OWN bottom-workbench
  * terminal, which is `bottomOnly` and therefore contributes no native tab
@@ -302,23 +295,9 @@ describe('side chat close releases the legacy agent handle', () => {
 })
 
 describe('built-in file viewer registrations', () => {
-  it('registers the host workbench file viewers', () => {
+  it('registers Code as the only built-in viewer', () => {
     const { service } = setup()
-    expect(service.getFileViewers().map(v => v.id).sort()).toEqual(
-      ['code', 'html', 'jsonl', 'media'],
-    )
-    // The yielded ids are gone: the host's own document preview
-    // (ui-sidebar-documentpreview) owns images, pdf, spreadsheets, office
-    // and plain text; the workbench keeps HTML, the JSONL
-    // record preview / the media player / the editable code catch-all.
-    for (const id of ['image', 'pdf', 'binary-download']) {
-      expect(service.getFileViewers().map(v => v.id), `${id} must not be built in`).not.toContain(id)
-    }
-    // Office previews are not built in either: they live in the recommended
-    // office plugin (which registers the ids through this service).
-    for (const id of ['docx', 'xlsx', 'pptx']) {
-      expect(service.getFileViewers().map(v => v.id)).not.toContain(id)
-    }
+    expect(service.getFileViewers().map(viewer => viewer.id)).toEqual(['code'])
   })
 
   it('the yielded viewer ids stay registrable by external plugins (public contract)', () => {
@@ -342,7 +321,10 @@ describe('built-in file viewer registrations', () => {
     expect(code?.exts).toEqual([])
     expect(code?.priority).toBe(-100)
     expect(code?.fetchStrategy).toBe('fsRead')
-    expect(service.matchFileViewer('anything.zzz')?.id).toBe('code')
+    expect(code?.settings?.toggles?.map(toggle => toggle.key)).toEqual(['editorGitGutter'])
+    for (const path of ['example.html', 'example.htm', 'example.jsonl', 'example.ndjson', 'example.xml', 'example.yaml', 'example.zzz']) {
+      expect(service.matchFileViewer(path)?.id, path).toBe('code')
+    }
   })
 
   it('the Markdown plugin claims its file extensions while mounted', async () => {
@@ -357,95 +339,10 @@ describe('built-in file viewer registrations', () => {
     expect(service.matchFileViewer('readme.md')?.id).toBe('code')
   })
 
-  it('html claims html/htm before the catch-all', () => {
+  it('an unknown-extension binary reaches the unsupported file fallback', () => {
     const { service } = setup()
-    expect(service.matchFileViewer('index.html')?.id).toBe('html')
-    expect(service.matchFileViewer('page.htm')?.id).toBe('html')
-    expect(service.matchFileViewer('index.html', new Uint8Array([0x3c, 0x21]))?.id).toBe('html')
-    expect(service.matchFileViewer('index.HTML')?.id).toBe('html')
-  })
-
-  it('jsonl claims jsonl/ndjson before the catch-all', () => {
-    const { service } = setup()
-    // Newline-delimited JSON has its own record-per-row preview (and the
-    // JSONL editor behind the mode toggle) instead of the code catch-all's
-    // one-long-document surface. Plain `.json` stays with the catch-all.
-    expect(service.matchFileViewer('events.jsonl')?.id).toBe('jsonl')
-    expect(service.matchFileViewer('events.ndjson')?.id).toBe('jsonl')
-    expect(service.matchFileViewer('events.JSONL')?.id).toBe('jsonl')
-    expect(service.matchFileViewer('package.json')?.id).toBe('code')
-  })
-
-  it('media claims the video/audio containers through the media URL strategy', () => {
-    const { service } = setup()
-    const media = service.getFileViewers().find(v => v.id === 'media')
-    expect(media?.fetchStrategy).toBe('mediaUrl')
-    // The player is a bare <video>/<audio> on the file route: no document read,
-    // no Blob copy. `fsRead` here would classify these as binary and land on
-    // the download pane, which is exactly the regression this viewer removes.
-    expect(media?.exts).toEqual(expect.arrayContaining(['mp4', 'webm', 'mov', 'mp3', 'm4a', 'wav']))
-    expect(service.matchFileViewer('clip.mp4')?.id).toBe('media')
-    expect(service.matchFileViewer('CLIP.MP4')?.id).toBe('media')
-    expect(service.matchFileViewer('clip.webm')?.id).toBe('media')
-    expect(service.matchFileViewer('take.mov')?.id).toBe('media')
-    expect(service.matchFileViewer('voice.mp3')?.id).toBe('media')
-    expect(service.matchFileViewer('voice.m4a')?.id).toBe('media')
-    // A text/unknown file keeps the catch-all: the media viewer must not
-    // over-claim its way to the top of a `.txt` or a `.zip`.
-    expect(service.matchFileViewer('notes.txt')?.id).toBe('code')
-    expect(service.matchFileViewer('archive.zzz')?.id).toBe('code')
-  })
-
-  it('the html viewer declares its sandbox and default-unsafe related settings', () => {
-    const { service } = setup()
-    const toggles = service.getFileViewers().find(v => v.id === 'html')?.settings?.toggles ?? []
-    expect(toggles.map(t => t.key)).toEqual(['htmlViewerNoSandbox', 'htmlViewerDefaultUnsafe'])
-    expect(toggles[0]?.title).toBeDefined()
-    expect(toggles[0]?.desc).toBeDefined()
-    expect(toggles[1]?.title).toBeDefined()
-    expect(toggles[1]?.desc).toBeDefined()
-  })
-
-  it('the jsonl viewer carries the code viewer\'s single git-gutter toggle', () => {
-    const { service } = setup()
-    const toggles = (id: string): string[] =>
-      (service.getFileViewers().find(v => v.id === id)?.settings?.toggles ?? []).map(t => t.key)
-    // The viewer is new; its declarative settings row must be the same ONE
-    // switch the editable code surface carries — no per-part switches.
-    expect(toggles('jsonl')).toEqual(['editorGitGutter'])
-    expect(toggles('jsonl')).toEqual(toggles('code'))
-  })
-
-  it('no built-in viewer claims the yielded extensions (the host document preview does)', () => {
-    const { service } = setup()
-    // The spreadsheet / pdf / image / office set yielded to the host: the
-    // only plugin-side match left is the catch-all code viewer, so the
-    // `editor` type can hand these addresses over (see native/index.ts's
-    // canOpen). Legacy doc/xls/ppt were previously claimed by the removed
-    // `binary-download` viewer and are now the host's too. None of them is a
-    // JSONL file, so the `jsonl` viewer is correctly absent from this set.
-    for (const path of [
-      'book.xlsx', 'legacy.xls', 'macro.xlsb', 'sheet.xlt', 'template.xltx', 'macro.xltm',
-      'flat.ods', 'flat.ots', 'flat.fods', 'data.csv', 'data.tsv',
-      'paper.pdf', 'photo.png', 'photo.jpg', 'anim.gif', 'photo.webp', 'art.svg',
-      'tile.bmp', 'favicon.ico', 'next.avif',
-      'report.docx', 'report.doc', 'notes.dot', 'notes.dotx',
-      'deck.pptx', 'deck.ppt',
-    ]) {
-      expect(service.matchFileViewer(path)?.id, path).toBe('code')
-    }
-  })
-
-  it('an unknown-extension binary still downloads (the catch-all + host fallback)', () => {
-    const { service } = setup()
-    // Without the removed `binary-download` descriptor no built-in viewer
-    // carries a `detect` probe, so the catch-all blind-claims everything...
     expect(service.matchFileViewer('blob.zzz')?.id).toBe('code')
     expect(service.getFileViewers().some(v => v.detect !== undefined)).toBe(false)
-    // ...and the head re-match (the same call the editor host makes on a
-    // binary fsRead result) finds no sniffer either: the fsRead catch-all
-    // cannot render binary, so planFsReadOutcome hands the host its
-    // `binary` outcome and the editor renders the download pane.
     expect(service.matchFileViewer('blob.zzz', new Uint8Array([0x01, 0x00, 0x02]))?.id).toBe('code')
     const code = service.getFileViewers().find(v => v.id === 'code')
     expect(planFsReadOutcome(code!, {

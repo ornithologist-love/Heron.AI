@@ -8,7 +8,6 @@
  * request). Failures surface as {@link SidebarApiError} with the wire code.
  */
 import type { EditLimitReason } from '../editor-limits.ts'
-import { encodeHtmlUrl } from '../html-route.ts'
 import { hostRouteUrl } from './host-route-url.ts'
 import { resolveSidebarPath } from './paths.ts'
 import type {
@@ -182,6 +181,9 @@ export interface FsBinaryResult { kind: 'binary'; size: number; mtimeMs?: number
 export interface FsTooLargeResult { kind: 'too-large'; size: number; mtimeMs?: number; head: string; reason?: EditLimitReason }
 /** One `fs.read` outcome. */
 export type FsReadResult = FsTextResult | FsBinaryResult | FsTooLargeResult
+
+/** An existence probe that follows links but does not open or read a file. */
+export type FsStatResult = { kind: 'file' | 'directory'; path: string } | { kind: 'missing' }
 
 /** One page of a large text file (see `fs.readPage`). */
 export interface FsPageResult {
@@ -447,6 +449,8 @@ export const api = {
    *  tree; a pasted direct-open path is explicit intent and skips it). */
   fsSearch: (scope: SessionScope, query: string, exclude?: readonly string[], signal?: AbortSignal) =>
     call<{ matches: string[]; dirs: string[]; truncated: boolean }>('fs.search', scopePayload(scope, { query, exclude }), signal),
+  fsStat: (scope: SessionScope, path: string, signal?: AbortSignal) =>
+    call<FsStatResult>('fs.stat', scopePayload(scope, { path }), signal),
   fsRead: (scope: SessionScope, path: string, signal?: AbortSignal) =>
     call<FsReadResult>('fs.read', scopePayload(scope, { path }), signal),
   /** One page of a large text file, for the read-only paged preview.
@@ -678,18 +682,6 @@ function fileUrl(scope: SessionScope, path: string, download: boolean): string {
   if (scope.cwd !== undefined && scope.cwd !== '') params.set('cwd', scope.cwd)
   if (download) params.set('download', '1')
   return hostRouteUrl(`sidebar/file?${params.toString()}`).href
-}
-
-/**
- * Absolute URL of the HTML preview route (see html-route.ts): the path is
- * fully encoded so the previewed page's relative assets resolve back into
- * the same route with the session scope intact. The UNC marker is
- * platform-neutral — the host's requireAbsolute resolves the decoded
- * forward-slash `//server/share/...` form on both win32 and POSIX — so no
- * client-side platform signal is needed.
- */
-export function htmlUrl(scope: SessionScope, path: string): string {
-  return hostRouteUrl(encodeHtmlUrl(scope.sessionId, resolveSidebarPath(scope.cwd, path))).href
 }
 
 /** One session-phase read: whether the session is still blank (no messages). */

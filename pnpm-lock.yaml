@@ -6,6 +6,8 @@ settings:
 
 overrides:
   extract-zip>yauzl: 3.4.0
+  mermaid@11.17.2>katex: 0.18.2
+  micromark-extension-math@3.1.0>katex: 0.18.2
   '@deepseek-ai/cordis': link:packages/dsh/vendor/cordis
   '@deepseek-ai/cordis-plugin-group': link:packages/dsh/vendor/group
   '@deepseek-ai/cordis-plugin-include': link:packages/dsh/vendor/include
@@ -268,19 +270,419 @@ importers:
         specifier: link:../../dsh/vendor/schemastery
         version: link:../../dsh/vendor/schemastery
 
-  packages/common/google-connector: {}
-
-  packages/common/markdown-editor:
+  packages/common/docking:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../dsh/vendor/cordis
+        version: link:../../dsh/vendor/cordis
+      '@deepseek-ai/schemastery':
+        specifier: link:../../dsh/vendor/schemastery
+        version: link:../../dsh/vendor/schemastery
+      ws:
+        specifier: ^8.18.0
+        version: 8.21.3
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
+      '@codemirror/commands':
+        specifier: ^6.10.4
+        version: 6.11.1
+      '@codemirror/lang-cpp':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@codemirror/lang-css':
+        specifier: ^6.3.1
+        version: 6.3.1
+      '@codemirror/lang-go':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@codemirror/lang-html':
+        specifier: ^6.4.12
+        version: 6.4.12
+      '@codemirror/lang-java':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-javascript':
+        specifier: ^6.2.5
+        version: 6.2.5
+      '@codemirror/lang-json':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-markdown':
+        specifier: ^6.5.2
+        version: 6.5.2
+      '@codemirror/lang-php':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-python':
+        specifier: ^6.2.1
+        version: 6.2.1
+      '@codemirror/lang-rust':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-sql':
+        specifier: ^6.10.0
+        version: 6.10.0
+      '@codemirror/lang-vue':
+        specifier: ^0.1.3
+        version: 0.1.3
+      '@codemirror/lang-xml':
+        specifier: ^6.1.0
+        version: 6.1.0
+      '@codemirror/lang-yaml':
+        specifier: ^6.1.3
+        version: 6.1.3
+      '@codemirror/language':
+        specifier: ^6.12.4
+        version: 6.13.1
+      '@codemirror/legacy-modes':
+        specifier: ^6.5.3
+        version: 6.5.5
+      '@codemirror/search':
+        specifier: ^6.7.1
+        version: 6.7.2
       '@codemirror/state':
         specifier: ^6.7.1
         version: 6.7.6
       '@codemirror/view':
         specifier: ^6.43.8
         version: 6.43.15
+      '@cordisjs/plugin-loader':
+        specifier: ^1.0.0-rc.5
+        version: 1.0.0-rc.9(cordis@4.0.0-rc.12)(node-addon-require-builtin@0.1.9)
+      '@deepseek-ai/cordis-plugin-group':
+        specifier: link:../../dsh/vendor/group
+        version: link:../../dsh/vendor/group
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: link:../../dsh/vendor/include
+        version: link:../../dsh/vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: 1.1.0
+        version: link:../../dsh/vendor/loader
+      '@deepseek-ai/dsh-agent':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(83b0af62a27b87987adc2c695966af7e)
+      '@deepseek-ai/dsh-agent-loop':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(32cf7a76e0ea3d59af6e45aa1732261e)
+      '@deepseek-ai/dsh-agent-preset-registry':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(1af491212a2f9d9928a8b5a68a1ce84b)
+      '@deepseek-ai/dsh-attachment':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
+      '@deepseek-ai/dsh-client-locale':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-conversation':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-input-trigger':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-session':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-settings':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-sidebar-right':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-error':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(supports-color@9.4.0)
+      '@deepseek-ai/dsh-llm':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
+      '@deepseek-ai/dsh-ptc-runtime':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))))
+      '@deepseek-ai/dsh-sandbox':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))
+      '@deepseek-ai/dsh-sandbox-policy':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(51e714ba362f6ffb2d863330542467bc)
+      '@deepseek-ai/dsh-scope':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-session':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
+      '@deepseek-ai/dsh-session-persistence':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-timeout@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
+      '@deepseek-ai/dsh-session-projection':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))
+      '@deepseek-ai/dsh-settings':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis-plugin-include@packages+dsh+vendor+include)(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-app-boot@0.2.2-rc.2(@deepseek-ai/cordis-plugin-group@packages+dsh+vendor+group)(@deepseek-ai/cordis-plugin-include@packages+dsh+vendor+include)(@deepseek-ai/cordis-plugin-loader@packages+dsh+vendor+loader)(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-home-paths@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-launch-environment@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/schemastery@packages+dsh+vendor+schemastery)(node-addon-require-builtin@0.1.9)
+      '@deepseek-ai/dsh-subagent':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(64448081546d9690cf981b77d96b4ad2)
+      '@deepseek-ai/dsh-system-prompt':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
+      '@deepseek-ai/dsh-tool-executor-native':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-tools@0.2.2-rc.2(18271cd24ed25bcc27b2cb88ee33abbf))
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(18271cd24ed25bcc27b2cb88ee33abbf)
+      '@deepseek-ai/dsh-user-approval':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(574a014c25383d539f3c9ff386201889)
+      '@deepseek-ai/dsh-util-code-language':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-util-time':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-util-workspace-path':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
+      '@deepseek-ai/dsh-working-directory':
+        specifier: 0.2.2-rc.2
+        version: 0.2.2-rc.2(2f8f950ec90788c79ed09531c3e9fe1b)
+      '@eslint/js':
+        specifier: ^10.0.1
+        version: 10.0.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))
+      '@formkit/auto-animate':
+        specifier: ^0.10.0
+        version: 0.10.0
+      '@huanlin/dsh-plugin-better-locale':
+        specifier: ^0.1.0
+        version: 0.1.0(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-client-locale@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-settings@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-slots@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(react-dom@18.2.0(react@18.3.1))(react@18.3.1)
+      '@lezer/highlight':
+        specifier: ^1.2.3
+        version: 1.2.5
+      '@playwright/test':
+        specifier: ^1.62.1
+        version: 1.64.1
+      '@shikijs/langs':
+        specifier: ^4.3.1
+        version: 4.5.0
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.0.0
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.1
+      '@types/react-dom':
+        specifier: ~18.3.1
+        version: 18.3.7(@types/react@18.3.1)
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.1
+      '@xterm/addon-fit':
+        specifier: ^0.11.0
+        version: 0.11.0
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
+      anser:
+        specifier: ^2.3.5
+        version: 2.3.5
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      cordis:
+        specifier: ^4.0.0-rc.8
+        version: 4.0.0-rc.12(@cordisjs/plugin-loader@1.0.0-rc.9)
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
+      dompurify:
+        specifier: ^3.4.14
+        version: 3.4.17
+      eslint:
+        specifier: ^10.9.1
+        version: 10.13.0(jiti@2.7.0)(supports-color@9.4.0)
+      eslint-plugin-react-hooks:
+        specifier: ^7.1.1
+        version: 7.1.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))(supports-color@9.4.0)
+      globals:
+        specifier: ^17.12.0
+        version: 17.13.0
+      immer:
+        specifier: ^10.1.1
+        version: 10.2.0
+      jsdom:
+        specifier: ^29.1.1
+        version: 29.1.1(@noble/hashes@2.4.0)
+      katex:
+        specifier: 0.18.2
+        version: 0.18.2
+      lightningcss:
+        specifier: ^1.32.0
+        version: 1.33.0
+      mdast-util-from-markdown:
+        specifier: ^2.0.3
+        version: 2.1.0(supports-color@9.4.0)
+      mdast-util-gfm:
+        specifier: ^3.1.0
+        version: 3.1.0(supports-color@9.4.0)
+      mdast-util-math:
+        specifier: ^3.0.0
+        version: 3.0.0(supports-color@9.4.0)
+      mermaid:
+        specifier: ^11.16.1
+        version: 11.17.2
+      micromark-core-commonmark:
+        specifier: ^2.0.3
+        version: 2.0.4
+      micromark-extension-gfm:
+        specifier: ^3.0.0
+        version: 3.0.0
+      micromark-extension-math:
+        specifier: ^3.1.0
+        version: 3.1.0
+      micromark-factory-space:
+        specifier: ^2.0.1
+        version: 2.1.0
+      micromark-util-character:
+        specifier: ^2.1.1
+        version: 2.1.1
+      micromark-util-classify-character:
+        specifier: ^2.0.1
+        version: 2.0.1
+      micromark-util-sanitize-uri:
+        specifier: ^2.0.1
+        version: 2.0.1
+      micromark-util-symbol:
+        specifier: ^2.0.1
+        version: 2.0.1
+      micromark-util-types:
+        specifier: ^2.0.2
+        version: 2.0.3
+      picomatch:
+        specifier: ^4.0.5
+        version: 4.0.7
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: 18.2.0
+        version: 18.2.0(react@18.3.1)
+      react-icons:
+        specifier: 5.7.0
+        version: 5.7.0(react@18.3.1)
+      rolldown:
+        specifier: 1.2.16
+        version: 1.2.16
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+      shiki:
+        specifier: ^4.3.1
+        version: 4.5.0
+      simple-icons:
+        specifier: ^16.32.0
+        version: 16.36.0
+      tsdown:
+        specifier: ^0.22.2
+        version: 0.22.2(publint@0.3.25)(tsx@4.23.15)(typescript@5.6.3)(unrun@0.2.39)
+      typescript:
+        specifier: ^5.6.0
+        version: 5.6.3
+      typescript-eslint:
+        specifier: ^8.69.0
+        version: 8.72.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))(supports-color@9.4.0)(typescript@5.6.3)
+      unrun:
+        specifier: ^0.2.39
+        version: 0.2.39
+      vitest:
+        specifier: ^4.1.8
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.0.0)(@vitest/coverage-v8@4.1.12)(happy-dom@20.14.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@6.4.4(@types/node@24.0.0)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
+      zustand:
+        specifier: ~4.4.7
+        version: 4.4.7(@types/react@18.3.1)(immer@10.2.0)(react@18.3.1)
+
+  packages/common/google-connector: {}
+
+  packages/common/markdown-editor:
+    devDependencies:
+      '@codemirror/lang-cpp':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@codemirror/lang-css':
+        specifier: ^6.3.1
+        version: 6.3.1
+      '@codemirror/lang-go':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@codemirror/lang-html':
+        specifier: ^6.4.12
+        version: 6.4.12
+      '@codemirror/lang-java':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-javascript':
+        specifier: ^6.2.5
+        version: 6.2.5
+      '@codemirror/lang-json':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-markdown':
+        specifier: ^6.5.2
+        version: 6.5.2
+      '@codemirror/lang-python':
+        specifier: ^6.2.1
+        version: 6.2.1
+      '@codemirror/lang-rust':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-sql':
+        specifier: ^6.10.0
+        version: 6.10.0
+      '@codemirror/lang-xml':
+        specifier: ^6.1.0
+        version: 6.1.0
+      '@codemirror/lang-yaml':
+        specifier: ^6.1.3
+        version: 6.1.3
+      '@codemirror/language':
+        specifier: ^6.12.4
+        version: 6.13.1
+      '@codemirror/legacy-modes':
+        specifier: ^6.5.3
+        version: 6.5.5
+      '@codemirror/state':
+        specifier: ^6.7.1
+        version: 6.7.6
+      '@codemirror/theme-one-dark':
+        specifier: ^6.1.2
+        version: 6.1.3
+      '@codemirror/view':
+        specifier: ^6.43.8
+        version: 6.43.15
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../../dsh/packages/client/ui-primitives
+      '@milkdown/crepe':
+        specifier: ^7.23.1
+        version: 7.23.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)(typescript@6.0.3)
       dompurify:
         specifier: ^3.4.1
         version: 3.4.17
@@ -1229,352 +1631,6 @@ importers:
       vue-tsc:
         specifier: ^3.3.11
         version: 3.3.13(typescript@5.6.3)
-
-  packages/common/docking:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: link:../../dsh/vendor/cordis
-        version: link:../../dsh/vendor/cordis
-      '@deepseek-ai/schemastery':
-        specifier: link:../../dsh/vendor/schemastery
-        version: link:../../dsh/vendor/schemastery
-      ws:
-        specifier: ^8.18.0
-        version: 8.21.3
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
-    devDependencies:
-      '@codemirror/commands':
-        specifier: ^6.10.4
-        version: 6.11.1
-      '@codemirror/lang-cpp':
-        specifier: ^6.0.3
-        version: 6.0.3
-      '@codemirror/lang-css':
-        specifier: ^6.3.1
-        version: 6.3.1
-      '@codemirror/lang-go':
-        specifier: ^6.0.1
-        version: 6.0.1
-      '@codemirror/lang-html':
-        specifier: ^6.4.12
-        version: 6.4.12
-      '@codemirror/lang-java':
-        specifier: ^6.0.2
-        version: 6.0.2
-      '@codemirror/lang-javascript':
-        specifier: ^6.2.5
-        version: 6.2.5
-      '@codemirror/lang-json':
-        specifier: ^6.0.2
-        version: 6.0.2
-      '@codemirror/lang-markdown':
-        specifier: ^6.5.2
-        version: 6.5.2
-      '@codemirror/lang-php':
-        specifier: ^6.0.2
-        version: 6.0.2
-      '@codemirror/lang-python':
-        specifier: ^6.2.1
-        version: 6.2.1
-      '@codemirror/lang-rust':
-        specifier: ^6.0.2
-        version: 6.0.2
-      '@codemirror/lang-sql':
-        specifier: ^6.10.0
-        version: 6.10.0
-      '@codemirror/lang-vue':
-        specifier: ^0.1.3
-        version: 0.1.3
-      '@codemirror/lang-xml':
-        specifier: ^6.1.0
-        version: 6.1.0
-      '@codemirror/lang-yaml':
-        specifier: ^6.1.3
-        version: 6.1.3
-      '@codemirror/language':
-        specifier: ^6.12.4
-        version: 6.13.1
-      '@codemirror/legacy-modes':
-        specifier: ^6.5.3
-        version: 6.5.5
-      '@codemirror/search':
-        specifier: ^6.7.1
-        version: 6.7.2
-      '@codemirror/state':
-        specifier: ^6.7.1
-        version: 6.7.6
-      '@codemirror/view':
-        specifier: ^6.43.8
-        version: 6.43.15
-      '@cordisjs/plugin-loader':
-        specifier: ^1.0.0-rc.5
-        version: 1.0.0-rc.9(cordis@4.0.0-rc.12)(node-addon-require-builtin@0.1.9)
-      '@deepseek-ai/cordis-plugin-group':
-        specifier: link:../../dsh/vendor/group
-        version: link:../../dsh/vendor/group
-      '@deepseek-ai/cordis-plugin-include':
-        specifier: link:../../dsh/vendor/include
-        version: link:../../dsh/vendor/include
-      '@deepseek-ai/cordis-plugin-loader':
-        specifier: 1.1.0
-        version: link:../../dsh/vendor/loader
-      '@deepseek-ai/dsh-agent':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(83b0af62a27b87987adc2c695966af7e)
-      '@deepseek-ai/dsh-agent-loop':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(32cf7a76e0ea3d59af6e45aa1732261e)
-      '@deepseek-ai/dsh-agent-preset-registry':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(1af491212a2f9d9928a8b5a68a1ce84b)
-      '@deepseek-ai/dsh-attachment':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
-      '@deepseek-ai/dsh-client-locale':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-store':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-conversation':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-input-trigger':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-settings':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-sidebar-right':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-client-ui-slots':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-error':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-host-webserver':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(supports-color@9.4.0)
-      '@deepseek-ai/dsh-llm':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
-      '@deepseek-ai/dsh-ptc-runtime':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-sandbox@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))))
-      '@deepseek-ai/dsh-sandbox':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))
-      '@deepseek-ai/dsh-sandbox-policy':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(51e714ba362f6ffb2d863330542467bc)
-      '@deepseek-ai/dsh-scope':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-session':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
-      '@deepseek-ai/dsh-session-persistence':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-timeout@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
-      '@deepseek-ai/dsh-session-projection':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))
-      '@deepseek-ai/dsh-settings':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis-plugin-include@packages+dsh+vendor+include)(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-app-boot@0.2.2-rc.2(@deepseek-ai/cordis-plugin-group@packages+dsh+vendor+group)(@deepseek-ai/cordis-plugin-include@packages+dsh+vendor+include)(@deepseek-ai/cordis-plugin-loader@packages+dsh+vendor+loader)(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-home-paths@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-launch-environment@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-brand@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/schemastery@packages+dsh+vendor+schemastery)(node-addon-require-builtin@0.1.9)
-      '@deepseek-ai/dsh-subagent':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(64448081546d9690cf981b77d96b4ad2)
-      '@deepseek-ai/dsh-system-prompt':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-llm@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-error@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)))(@deepseek-ai/dsh-scope@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))
-      '@deepseek-ai/dsh-tool-executor-native':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-tools@0.2.2-rc.2(18271cd24ed25bcc27b2cb88ee33abbf))
-      '@deepseek-ai/dsh-tools':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(18271cd24ed25bcc27b2cb88ee33abbf)
-      '@deepseek-ai/dsh-user-approval':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(574a014c25383d539f3c9ff386201889)
-      '@deepseek-ai/dsh-util-code-language':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-util-time':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-util-workspace-path':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)
-      '@deepseek-ai/dsh-working-directory':
-        specifier: 0.2.2-rc.2
-        version: 0.2.2-rc.2(2f8f950ec90788c79ed09531c3e9fe1b)
-      '@eslint/js':
-        specifier: ^10.0.1
-        version: 10.0.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))
-      '@formkit/auto-animate':
-        specifier: ^0.10.0
-        version: 0.10.0
-      '@huanlin/dsh-plugin-better-locale':
-        specifier: ^0.1.0
-        version: 0.1.0(@deepseek-ai/cordis@packages+dsh+vendor+cordis)(@deepseek-ai/dsh-client-locale@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-settings@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(@deepseek-ai/dsh-client-ui-slots@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis))(react-dom@18.2.0(react@18.3.1))(react@18.3.1)
-      '@lezer/highlight':
-        specifier: ^1.2.3
-        version: 1.2.5
-      '@playwright/test':
-        specifier: ^1.62.1
-        version: 1.64.1
-      '@shikijs/langs':
-        specifier: ^4.3.1
-        version: 4.5.0
-      '@types/mdast':
-        specifier: ^4.0.4
-        version: 4.0.4
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.0.0
-      '@types/picomatch':
-        specifier: ^4.0.3
-        version: 4.0.3
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.1
-      '@types/react-dom':
-        specifier: ~18.3.1
-        version: 18.3.7(@types/react@18.3.1)
-      '@types/ws':
-        specifier: ^8.5.10
-        version: 8.18.1
-      '@xterm/addon-fit':
-        specifier: ^0.11.0
-        version: 0.11.0
-      '@xterm/xterm':
-        specifier: ^6.0.0
-        version: 6.0.0
-      anser:
-        specifier: ^2.3.5
-        version: 2.3.5
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
-      cordis:
-        specifier: ^4.0.0-rc.8
-        version: 4.0.0-rc.12(@cordisjs/plugin-loader@1.0.0-rc.9)
-      diff:
-        specifier: ^9.0.0
-        version: 9.0.0
-      dompurify:
-        specifier: ^3.4.14
-        version: 3.4.17
-      eslint:
-        specifier: ^10.9.1
-        version: 10.13.0(jiti@2.7.0)(supports-color@9.4.0)
-      eslint-plugin-react-hooks:
-        specifier: ^7.1.1
-        version: 7.1.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))(supports-color@9.4.0)
-      globals:
-        specifier: ^17.12.0
-        version: 17.13.0
-      immer:
-        specifier: ^10.1.1
-        version: 10.2.0
-      jsdom:
-        specifier: ^29.1.1
-        version: 29.1.1(@noble/hashes@2.4.0)
-      katex:
-        specifier: ^0.16.47
-        version: 0.16.47
-      lightningcss:
-        specifier: ^1.32.0
-        version: 1.33.0
-      mdast-util-from-markdown:
-        specifier: ^2.0.3
-        version: 2.1.0(supports-color@9.4.0)
-      mdast-util-gfm:
-        specifier: ^3.1.0
-        version: 3.1.0(supports-color@9.4.0)
-      mdast-util-math:
-        specifier: ^3.0.0
-        version: 3.0.0(supports-color@9.4.0)
-      mermaid:
-        specifier: ^11.16.1
-        version: 11.17.2
-      micromark-core-commonmark:
-        specifier: ^2.0.3
-        version: 2.0.4
-      micromark-extension-gfm:
-        specifier: ^3.0.0
-        version: 3.0.0
-      micromark-extension-math:
-        specifier: ^3.1.0
-        version: 3.1.0
-      micromark-factory-space:
-        specifier: ^2.0.1
-        version: 2.1.0
-      micromark-util-character:
-        specifier: ^2.1.1
-        version: 2.1.1
-      micromark-util-classify-character:
-        specifier: ^2.0.1
-        version: 2.0.1
-      micromark-util-sanitize-uri:
-        specifier: ^2.0.1
-        version: 2.0.1
-      micromark-util-symbol:
-        specifier: ^2.0.1
-        version: 2.0.1
-      micromark-util-types:
-        specifier: ^2.0.2
-        version: 2.0.3
-      picomatch:
-        specifier: ^4.0.5
-        version: 4.0.7
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: 18.2.0
-        version: 18.2.0(react@18.3.1)
-      react-icons:
-        specifier: 5.7.0
-        version: 5.7.0(react@18.3.1)
-      rolldown:
-        specifier: 1.2.16
-        version: 1.2.16
-      rxjs:
-        specifier: ^7.8.2
-        version: 7.8.2
-      shiki:
-        specifier: ^4.3.1
-        version: 4.5.0
-      simple-icons:
-        specifier: ^16.32.0
-        version: 16.36.0
-      tsdown:
-        specifier: ^0.22.2
-        version: 0.22.2(publint@0.3.25)(tsx@4.23.15)(typescript@5.6.3)(unrun@0.2.39)
-      typescript:
-        specifier: ^5.6.0
-        version: 5.6.3
-      typescript-eslint:
-        specifier: ^8.69.0
-        version: 8.72.1(eslint@10.13.0(jiti@2.7.0)(supports-color@9.4.0))(supports-color@9.4.0)(typescript@5.6.3)
-      unrun:
-        specifier: ^0.2.39
-        version: 0.2.39
-      vitest:
-        specifier: ^4.1.8
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.0.0)(@vitest/coverage-v8@4.1.12)(happy-dom@20.14.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@6.4.4(@types/node@24.0.0)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
-      zustand:
-        specifier: ~4.4.7
-        version: 4.4.7(@types/react@18.3.1)(immer@10.2.0)(react@18.3.1)
 
   packages/dsh:
     devDependencies:
@@ -21295,6 +21351,9 @@ packages:
   '@codemirror/commands@6.11.1':
     resolution: {integrity: sha512-O/4hG3SC1YwcmQ0d2UVNDs+AsaNWd1iHVxbTeEBuqH+6bExAiPK3iS/BvpY6rZGURALv4ZD3sIgcCmRvw3ehBg==}
 
+  '@codemirror/lang-angular@0.1.4':
+    resolution: {integrity: sha512-oap+gsltb/fzdlTQWD6BFF4bSLKcDnlxDsLdePiJpCVNKWXSTAbiiQeYI3UmES+BLAdkmIC1WjyztC1pi/bX4g==}
+
   '@codemirror/lang-cpp@6.0.3':
     resolution: {integrity: sha512-URM26M3vunFFn9/sm6rzqrBzDgfWuDixp85uTY49wKudToc2jTHUrKIGGKs+QWND+YLofNNZpxcNGRynFJfvgA==}
 
@@ -21313,8 +21372,17 @@ packages:
   '@codemirror/lang-javascript@6.2.5':
     resolution: {integrity: sha512-zD4e5mS+50htS7F+TYjBPsiIFGanfVqg4HyUz6WNFikgOPf2BgKlx+TQedI1w6n/IqRBVBbBWmGFdLB/7uxO4A==}
 
+  '@codemirror/lang-jinja@6.0.1':
+    resolution: {integrity: sha512-P5kyHLObzjtbGj16h+hyvZTxJhSjBEeSx4wMjbnAf3b0uwTy2+F0zGjMZL4PQOm/mh2eGZ5xUDVZXgwP783Nsw==}
+
   '@codemirror/lang-json@6.0.2':
     resolution: {integrity: sha512-x2OtO+AvwEHrEwR0FyyPtfDUiloG3rnVTSZV1W8UteaLL8/MajQd8DpvUb2YVzC+/T18aSDv0H9mu+xw0EStoQ==}
+
+  '@codemirror/lang-less@6.0.2':
+    resolution: {integrity: sha512-EYdQTG22V+KUUk8Qq582g7FMnCZeEHsyuOJisHRft/mQ+ZSZ2w51NupvDUHiqtsOy7It5cHLPGfHQLpMh9bqpQ==}
+
+  '@codemirror/lang-liquid@6.3.4':
+    resolution: {integrity: sha512-oERd/wioD2l/leIvLok7FOGApEvvx4Rht4PQ80HHgwPG1A6Qv0zUJo1lvx3TeL1hG5Q0EcAIFYE2dR96EGmZkA==}
 
   '@codemirror/lang-markdown@6.5.2':
     resolution: {integrity: sha512-AwBOdkWYuA//WcM0xO5PfHPUcmz/O2i5o0Nsg1U69SII/loCJlFI1Romd9xp2HYb1kYJRGZotyqRghuHH5n8Kw==}
@@ -21328,17 +21396,26 @@ packages:
   '@codemirror/lang-rust@6.0.2':
     resolution: {integrity: sha512-EZaGjCUegtiU7kSMvOfEZpaCReowEf3yNidYu7+vfuGTm9ow4mthAparY5hisJqOHmJowVH3Upu+eJlUji6qqA==}
 
+  '@codemirror/lang-sass@6.0.2':
+    resolution: {integrity: sha512-l/bdzIABvnTo1nzdY6U+kPAC51czYQcOErfzQ9zSm9D8GmNPD0WTW8st/CJwBTPLO8jlrbyvlSEcN20dc4iL0Q==}
+
   '@codemirror/lang-sql@6.10.0':
     resolution: {integrity: sha512-6ayPkEd/yRw0XKBx5uAiToSgGECo/GY2NoJIHXIIQh1EVwLuKoU8BP/qK0qH5NLXAbtJRLuT73hx7P9X34iO4w==}
 
   '@codemirror/lang-vue@0.1.3':
     resolution: {integrity: sha512-QSKdtYTDRhEHCfo5zOShzxCmqKJvgGrZwDQSdbvCRJ5pRLWBS7pD/8e/tH44aVQT6FKm0t6RVNoSUWHOI5vNug==}
 
+  '@codemirror/lang-wast@6.0.2':
+    resolution: {integrity: sha512-Imi2KTpVGm7TKuUkqyJ5NRmeFWF7aMpNiwHnLQe0x9kmrxElndyH0K6H/gXtWwY6UshMRAhpENsgfpSwsgmC6Q==}
+
   '@codemirror/lang-xml@6.1.0':
     resolution: {integrity: sha512-3z0blhicHLfwi2UgkZYRPioSgVTo9PV5GP5ducFH6FaHy0IAJRg+ixj5gTR1gnT/glAIC8xv4w2VL1LoZfs+Jg==}
 
   '@codemirror/lang-yaml@6.1.3':
     resolution: {integrity: sha512-AZ8DJBuXGVHybpBQhmZtgew5//4hv3tdkXnr3vDmOUMJRuB6vn/uuwtmTOTlqEaQFg3hQSVeA90NmvIQyUV6FQ==}
+
+  '@codemirror/language-data@6.5.2':
+    resolution: {integrity: sha512-CPkWBKrNS8stYbEU5kwBwTf3JB1kghlbh4FSAwzGW2TEscdeHHH4FGysREW86Mqnj3Qn09s0/6Ea/TutmoTobg==}
 
   '@codemirror/language@6.13.1':
     resolution: {integrity: sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==}
@@ -21357,6 +21434,9 @@ packages:
 
   '@codemirror/streamparser@6.0.0':
     resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
+
+  '@codemirror/theme-one-dark@6.1.3':
+    resolution: {integrity: sha512-NzBdIvEJmx6fjeremiGp3t/okrLPYT0d9orIc7AFun8oZcRk58aejkqhv6spnz4MLAevrKNPMQYXEWMg4s+sKA==}
 
   '@codemirror/view@6.43.15':
     resolution: {integrity: sha512-HHsfpqFeHyXLs983pSRe38Xajs0vFWZQ2BuX0m7Ki8w3jZ5iD8cuR3lBz2/5/X53Dhf32SBHKh6rtSTB6tKeGw==}
@@ -21513,6 +21593,11 @@ packages:
 
   '@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.2':
     resolution: {integrity: sha512-MqN5XnG+0OVgGosP13RH2pCjAmPl56G9j5Bl/fR7fAe9fol1TxrBIjzlMC+c3Oa3Ao32GgYn+/qMPnugxqZceQ==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.1.0
+
+  '@deepseek-ai/dsh-client-ui-session@0.2.2-rc.2':
+    resolution: {integrity: sha512-4hi3pFxsWWo+P2dJyoSf9VNFXlirixcHh7K0YqtNVRh2WnKfLHTZj2wZj6RWXbiwbJ5OLYmWn6aDstZJqDqhUQ==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
 
@@ -22437,6 +22522,15 @@ packages:
   '@fast-csv/parse@4.3.6':
     resolution: {integrity: sha512-uRsLYksqpbDmWaSmzvJcuApSEe38+6NQZBUsuAyMZKqHxH0g1wcJgsKUvN3WC8tewaqFjBMMGrkHmC+T7k8LvA==}
 
+  '@floating-ui/core@1.8.0':
+    resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
+
+  '@floating-ui/dom@1.8.0':
+    resolution: {integrity: sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg==}
+
+  '@floating-ui/utils@0.2.12':
+    resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
   '@formkit/auto-animate@0.10.0':
     resolution: {integrity: sha512-KGomRttjUfORuPUaR/ZGQw+6xfMrTM+sxnILv7JAd9AmabU9rg9i6gF/iC0Ih+QpKCubJpCA/1DX9UHKE8cX+A==}
 
@@ -23051,6 +23145,9 @@ packages:
   '@lezer/rust@1.0.3':
     resolution: {integrity: sha512-XxErOjZzQ7yJt1agUT4fu9qQvESZ3acgoxpPaPTPOiUx+duCjaVAtZGFIgphkHxlN05djdVAIOy/wItShMEjqQ==}
 
+  '@lezer/sass@1.1.0':
+    resolution: {integrity: sha512-3mMGdCTUZ/84ArHOuXWQr37pnf7f+Nw9ycPUeKX+wu19b7pSMcZGLbaXwvD2APMBDOGxPmpK/O6S1v1EvLoqgQ==}
+
   '@lezer/xml@1.0.6':
     resolution: {integrity: sha512-CdDwirL0OEaStFue/66ZmFSeppuL6Dwjlk8qk153mSQwiSH/Dlri4GNymrNWnUmPl2Um7QfV1FO9KFUyX3Twww==}
 
@@ -23077,6 +23174,79 @@ packages:
   '@microsoft/mxc-sdk@1.0.1':
     resolution: {integrity: sha512-2cP925G5+lQyKzjBVha8uNtVd7XESgDBtgi1yCYYSo9M3xiFyZWtCO4SWPGTk509rdI6nqjyGcZxvEP3t6l8Hg==}
     engines: {node: '>=24.0.0'}
+
+  '@milkdown/components@7.23.1':
+    resolution: {integrity: sha512-DpCmSwAVwA05UeZ7CPVxFWI8ph1bsClnM7XOZUvAapidhuf2VckgbIoj8Mc5A1BIaaJWzCgISCd22U78mC8pPw==}
+    peerDependencies:
+      '@codemirror/language': ^6
+      '@codemirror/state': ^6
+      '@codemirror/view': ^6
+
+  '@milkdown/core@7.23.1':
+    resolution: {integrity: sha512-YkeR3edSef1kXozWrvxaP+JoZnTZxzP5mJsWpM7zTd2PeqBc4CyYQnwQO4BKkLMoLeq+aT10CcXg1rdA6k9pkQ==}
+
+  '@milkdown/crepe@7.23.1':
+    resolution: {integrity: sha512-6Dq5fpbbzYKMAs7x8JNvWTFVH7mDtIIju2vd+JJvXbgrrEo29LX8ElD16xLQuclt5Q6fbUSvWeAEkBUL1b4neA==}
+
+  '@milkdown/ctx@7.23.1':
+    resolution: {integrity: sha512-Z8c9Me7/yzMZ4IRitg3APwDHVBtvyPQol0Iax+ibslgTykXoyYqRRlRdmP1uTXgXCIJvI0ScR2vul6wk+8EGHg==}
+
+  '@milkdown/exception@7.23.1':
+    resolution: {integrity: sha512-oGgjaJCPPADD7RhsJ1w1pJuSmZ3VCMglWR2/sTqK090KIp9ZWI/KVNJ14ars0Zxrszi0oWtUVSWFw5zOvE+T+w==}
+
+  '@milkdown/kit@7.23.1':
+    resolution: {integrity: sha512-zBROVN9TR/WfaV46Truypzez1/ZhH2eVNsG54BuRyNfxDCbwWO3bmquigK/lakQbPCfsraaP0+fQtVe+p9bvDQ==}
+
+  '@milkdown/plugin-block@7.23.1':
+    resolution: {integrity: sha512-swGC5ylRy7h48IQQAJypP7PUEfj649EBJHez/UdiUBukn8HHKUlTpjFY9badU+RdaWKfHMCbnDE3JXVYq/jL9w==}
+
+  '@milkdown/plugin-clipboard@7.23.1':
+    resolution: {integrity: sha512-bSVWg4RxGCT5/YBS7bsU+2ZHmJbiZBmBz0jIWPsOCcA23xUwWBO0EW00afDHUqPjHeqmn75jMNQzp30xzRNUTg==}
+
+  '@milkdown/plugin-cursor@7.23.1':
+    resolution: {integrity: sha512-UmLajW56WkFvI1lSkhvdx/cmceruBj8mdrlgUvJi3W9SnGw7AxbJ8MGO/juz5tnDi93I7OM5rvc25xw7YuJAoA==}
+
+  '@milkdown/plugin-diff@7.23.1':
+    resolution: {integrity: sha512-GnQz7JRL9Nf8qCY0C/3Y2Zok/tB46/Aa0zUh+d6rB/voiAXrVlzTr3Qezu9MRMQo5V7kMwbxMM61xEPGfm8b2g==}
+
+  '@milkdown/plugin-history@7.23.1':
+    resolution: {integrity: sha512-/j298OkZeOytcRRou9kjWvOc2oDd4kkC9uW6dKPZi32eb7AA/09XLVi2WkLpc0ax/Z5jQSEnVZRNW13NNqpGhA==}
+
+  '@milkdown/plugin-indent@7.23.1':
+    resolution: {integrity: sha512-urqZiAIiSKQ2C/QdmkC6BsT8sC5gJFV83z+VWVHC0esGLXBqvg3cnpUErxBGX1NdljJzaJaJ1t1dZVoSjvAS7w==}
+
+  '@milkdown/plugin-listener@7.23.1':
+    resolution: {integrity: sha512-RaumxasDzAUgRAcNFFwav5xLuuYjVaAsROcTBKXL4IYC/RZMC4gPMKPCVspwmZSE/r3wTnp6u0cksqODLyAkfQ==}
+
+  '@milkdown/plugin-slash@7.23.1':
+    resolution: {integrity: sha512-hthH+ET2R+Koes9dQLljSDB7G0t1t/6Mwh/k8fwLAlVQ+6CcGGAZ5r0UupxXApqNow5YYIhfqZ7bl5MTHpPGXQ==}
+
+  '@milkdown/plugin-streaming@7.23.1':
+    resolution: {integrity: sha512-icucyB/mR9pX5pJY9q9Gu1aa7UGzSLXlJWPG5kBUUcNjE9qzzUSlEF2wSHxusCrIRTtBDx49A1bTxnLXhgGwyg==}
+
+  '@milkdown/plugin-tooltip@7.23.1':
+    resolution: {integrity: sha512-iAl5Nkie3c0GH0SJft0lbwcNSnj09AeuGpvko/rWRTxF9WMM9Esd3PC7VtWtXIeSueWCcBPTB2xqwl4knYcJRQ==}
+
+  '@milkdown/plugin-trailing@7.23.1':
+    resolution: {integrity: sha512-+v8BV0aROGo9A6S1RW+PwAu7T0noUvEFBiNE3flYKVftqH3g1SJQ7Vwf2vvxn/XeFvStSCpwURTJLaHhtnXI+g==}
+
+  '@milkdown/plugin-upload@7.23.1':
+    resolution: {integrity: sha512-PPHP1A8X3z7KHxaupgEshoFHjlrma8DLerKdHKhNg27yO4vCR8UKfao/20wEjYuDGd1TjNjyhN7pQRFETCP7Hw==}
+
+  '@milkdown/preset-commonmark@7.23.1':
+    resolution: {integrity: sha512-UW87tv8kqIV74Trm+zb6C6OwhceKaqHgxgmPsv/Jug3f/JiYr1hYyD+gpMg4S/FZp3xw/1uOFro0H0NlJ4FmGA==}
+
+  '@milkdown/preset-gfm@7.23.1':
+    resolution: {integrity: sha512-Zn9+wFErRzPnNUdVu7nf4uQeycNyUDzQDjTlTjeshqi7nbY5aGSn+bmfyTsDyBgDjj9sEuuluT7vPGmSxDE0PQ==}
+
+  '@milkdown/prose@7.23.1':
+    resolution: {integrity: sha512-JTxOF7ntyxMyM/xPvCXcV+VRpIEGBB+P911gC/0gB1kRTqIUbP4oMw2H4Iihb2E6c7WVBaqA10zxxEFKAHHeiw==}
+
+  '@milkdown/transformer@7.23.1':
+    resolution: {integrity: sha512-/+B3X8dd8hDeN0lza/utw68RWWSk6KmWz7C5YB1JNdFwn1Ve1BydCALIT2OmnDk/k8bJyUmWLEwpExN2oO+Q8g==}
+
+  '@milkdown/utils@7.23.1':
+    resolution: {integrity: sha512-X4qj+ncLyc+2VZashK4wmrJgS+pZ9L8Ki/fhxwy0E9cjR1g2BWA319kbaCYuVcRcw8Qz0BzpupVXzkQIzbuI8g==}
 
   '@mixmark-io/domino@2.2.0':
     resolution: {integrity: sha512-Y28PR25bHXUg88kCV7nivXrP2Nj2RueZ3/l/jdx6J9f8J4nsEGcgX0Qe6lt7Pa+J79+kPiJU3LguR6O/6zrLOw==}
@@ -23220,6 +23390,9 @@ packages:
 
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
+
+  '@ocavue/utils@1.13.0':
+    resolution: {integrity: sha512-ijFatGrF/34hL15xZG+YmgO3k22+bKZH5VBjfAUvH6OY512RN99/kITo48GEgjVl8glzq9bbA/PX4szj5uyYSg==}
 
   '@octokit/openapi-types@29.0.1':
     resolution: {integrity: sha512-9qWOMFNxxLokERcms42rU0PTLqQmVs7g5E41TI4mCOxmpFayD1rfC7XxOL55cG9MBZLFlC31BrR37myMKardwg==}
@@ -25121,6 +25294,9 @@ packages:
       react-native-b4a:
         optional: true
 
+  bail@2.0.2:
+    resolution: {integrity: sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw==}
+
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
 
@@ -25442,6 +25618,9 @@ packages:
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
+
+  codemirror@6.0.2:
+    resolution: {integrity: sha512-VhydHotNW5w1UGK0Qj96BwSk/Zqbp9WbnyK2W/eVMv4QyF41INRGpjUhFJY7/uDNuudSc33a/PKr4iDqRduvHw==}
 
   color-convert@2.0.1:
     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
@@ -27098,12 +27277,16 @@ packages:
   jws@4.0.1:
     resolution: {integrity: sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA==}
 
-  katex@0.16.47:
-    resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
-    hasBin: true
-
   katex@0.18.11:
     resolution: {integrity: sha512-yvyz/2VMKqoho/35Hat5w37wIEdWJ5ElVMidTAlWrxr5uW4aBGsEpveTmKh18/zw08v/7lGswCPon4OhqmqrTA==}
+    hasBin: true
+
+  katex@0.18.2:
+    resolution: {integrity: sha512-3snve4y0SXTMequLim1FMiPvLGElySam0blN5xQZBqEY3lOJz1TnuaaiugnBZBqHzlSAGmFTYL7MCQkORuLKCA==}
+    hasBin: true
+
+  katex@0.19.1:
+    resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
   keyv@4.5.4:
@@ -27488,6 +27671,9 @@ packages:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
 
+  mdast-util-definitions@6.0.0:
+    resolution: {integrity: sha512-scTllyX6pnYNZH/AIp/0ePz6s4cZtARxImwoPJ7kS42n+MnVsI4XbnG6d4ibehRIldYMWM2LD7ImQblVhUejVQ==}
+
   mdast-util-find-and-replace@3.0.3:
     resolution: {integrity: sha512-xPgpDNl0/OXHsI7TlaIs22lWnH3KlpvZdXG1ET/m/YT2Hhdkx8lJV4kLphE6l9simyM4KPDFBwas08BgEob6Jw==}
 
@@ -27742,6 +27928,11 @@ packages:
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
 
+  nanoid@6.0.2:
+    resolution: {integrity: sha512-hIvVOb9Qr1p/9CNNLOe0OlWvgx/ziTsVwKN/GDSsuArN2K0wDiafP3s0SWmsm7o2BdnyS8Z9Z64NFBUbn6ziBg==}
+    engines: {node: ^22 || ^24 || >=26}
+    hasBin: true
+
   napi-build-utils@2.0.0:
     resolution: {integrity: sha512-GEbrYkbfF7MoNaoh2iGG84Mnf/WZfB0GdGEsM8wz7Expx/LlWf5U8t9nvJKXSp3qr5IsEbK04cBGhol/KwOsWA==}
 
@@ -27981,6 +28172,9 @@ packages:
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
+
+  orderedmap@2.1.1:
+    resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
 
   own-keys@1.0.2:
     resolution: {integrity: sha512-19YVAg7T+WTrxggPukVq7DjTv6+PJ867TmhCvBsYwmbFCsZd344rq2Ld1p0wo8f8Qrrhgp82c6FJRqdXWtSEhg==}
@@ -28238,6 +28432,65 @@ packages:
   property-information@7.2.0:
     resolution: {integrity: sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg==}
 
+  prosemirror-changeset@2.4.6:
+    resolution: {integrity: sha512-P0cY3DSLm4M2boUOCmHDyaID5o6HgWmb21Bvs9p8lLqfJjKBBEHG5Ma5qW5SCmwOYamtWOLf2k+yvt6077zlTg==}
+
+  prosemirror-commands@1.7.2:
+    resolution: {integrity: sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==}
+
+  prosemirror-drop-indicator@0.1.4:
+    resolution: {integrity: sha512-YaRB1pZmU5GCorPVWbc9dbhbwqr4iMBO/AjPu4BTKHCUzxEDUXje2dUyoxOHib/z4uyPUZTJz64h7mHDJZeSzA==}
+
+  prosemirror-dropcursor@1.8.4:
+    resolution: {integrity: sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg==}
+
+  prosemirror-gapcursor@1.4.1:
+    resolution: {integrity: sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==}
+
+  prosemirror-history@1.5.2:
+    resolution: {integrity: sha512-/VCI9OUPT69PzzoKmLJ6xLTkMCXmpt/M6/tOlctR5DjSAinniYgjkw6Ao/Obmq/f5mG5csTQi6a9AWhwFVLSNA==}
+
+  prosemirror-inputrules@1.7.0:
+    resolution: {integrity: sha512-8osbijqTD9BtFWbtWbrJ47zvwwiC4/+Y993VzCKRYjPw3jK+CixvRlFu7UgT6mExqPnu12WOh+IF9l6921vqhA==}
+
+  prosemirror-keymap@1.2.3:
+    resolution: {integrity: sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==}
+
+  prosemirror-model@1.25.13:
+    resolution: {integrity: sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==}
+
+  prosemirror-safari-ime-span@1.0.2:
+    resolution: {integrity: sha512-QJqD8s1zE/CuK56kDsUhndh5hiHh/gFnAuPOA9ytva2s85/ZEt2tNWeALTJN48DtWghSKOmiBsvVn2OlnJ5H2w==}
+
+  prosemirror-schema-list@1.6.1:
+    resolution: {integrity: sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==}
+
+  prosemirror-state@1.4.4:
+    resolution: {integrity: sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==}
+
+  prosemirror-tables@1.8.5:
+    resolution: {integrity: sha512-V/0cDCsHKHe/tfWkeCmthNUcEp1IVO3p6vwN8XtwE9PZQLAZJigbw3QoraAdfJPir4NKJtNvOB8oYGKRl+t0Dw==}
+
+  prosemirror-transform@1.12.7:
+    resolution: {integrity: sha512-/e87cbxcM5WJOJrL1IrM9gJqO3EK8LdQoPvs+r4ss1lRO5t5QeqkU0SlmDvcitCSDUbm8s/MxbBB6ds4pY6Xlg==}
+
+  prosemirror-view@1.44.0:
+    resolution: {integrity: sha512-Ga7889C0DYI1AI0zzgXBNVElPRLh6B2+K87XLjza90Bm/02XyEGXUr0gnla+Oefv7krvo3VIUDwM+YHKU9xGxg==}
+
+  prosemirror-virtual-cursor@0.4.2:
+    resolution: {integrity: sha512-pUMKnIuOhhnMcgIJUjhIQTVJruBEGxfMBVQSrK0g2qhGPDm1i12KdsVaFw15dYk+29tZcxjMeR7P5VDKwmbwJg==}
+    peerDependencies:
+      prosemirror-model: ^1.0.0
+      prosemirror-state: ^1.0.0
+      prosemirror-view: ^1.0.0
+    peerDependenciesMeta:
+      prosemirror-model:
+        optional: true
+      prosemirror-state:
+        optional: true
+      prosemirror-view:
+        optional: true
+
   protobufjs@7.6.6:
     resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
@@ -28393,6 +28646,24 @@ packages:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
     engines: {node: '>= 0.4'}
 
+  remark-gfm@4.0.1:
+    resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
+
+  remark-inline-links@7.0.0:
+    resolution: {integrity: sha512-4uj1pPM+F495ySZhTIB6ay2oSkTsKgmYaKk/q5HIdhX2fuyLEegpjWa0VdJRJ01sgOqAFo7MBKdDUejIYBMVMQ==}
+
+  remark-math@6.0.0:
+    resolution: {integrity: sha512-MMqgnP74Igy+S3WwnhQ7kqGlEerTETXMvJhrUzDikVZ2/uogJCb+WHUg97hK9/jcfc0dkD73s3LN8zU49cTEtA==}
+
+  remark-parse@11.0.0:
+    resolution: {integrity: sha512-FCxlKLNGknS5ba/1lmpYijMUzX2esxW5xQqjWxw2eHFfS2MSdaHVINFmhjo+qN1WhZhNimq0dZATN9pH0IDrpA==}
+
+  remark-stringify@11.0.0:
+    resolution: {integrity: sha512-1OSmLd3awB/t8qdoEOMazZkNsfVTeY4fTsgzcQFdXNq8ToTN4ZGwrMnlda4K6smTFKD+GRV6O48i6Z4iKgPPpw==}
+
+  remark@15.0.1:
+    resolution: {integrity: sha512-Eht5w30ruCXgFmxVUSlNWQ9iiimq07URKeFS3hNc8cUWy1llX4KDWfyEDZRycMc+znsN9Ux5/tJ/BFdgdOwA3A==}
+
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
     engines: {node: '>=0.10.0'}
@@ -28499,6 +28770,9 @@ packages:
     resolution: {integrity: sha512-aCiJONoZp0lNGJ6sYqspLkh6UXaWEey/7Ko2TZyXQ4kgzAhDUxAgbt/oulXKmD+zFHXw1k+RF6ZZWOrjp7DZnQ==}
     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
     hasBin: true
+
+  rope-sequence@1.3.4:
+    resolution: {integrity: sha512-UT5EDe2cu2E/6O4igUr5PSFs23nvvukicWHx6GnOPlHAiiYbzNuCRQCuiUdHJQcqKalLKlrYJnjY0ySGsXNQXQ==}
 
   roughjs@4.6.6:
     resolution: {integrity: sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ==}
@@ -29041,6 +29315,9 @@ packages:
   trim-lines@3.0.1:
     resolution: {integrity: sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg==}
 
+  trough@2.2.0:
+    resolution: {integrity: sha512-tmMpK00BjZiUyVyvrBK7knerNgmgvcV/KLVyuma/SC+TQN167GrMRciANTz09+k3zW8L8t60jWO1GpfkZdjTaw==}
+
   truncate-utf8-bytes@1.0.2:
     resolution: {integrity: sha512-95Pu1QXQvruGEhv62XCMO3Mm90GscOCClvrIUwCM0PYOXK3kaF3l3sIHxx71ThJfcbM2O5Au6SO3AWCSEfW4mQ==}
 
@@ -29237,6 +29514,9 @@ packages:
   unicorn-magic@0.3.0:
     resolution: {integrity: sha512-+QBBXBCvifc56fsbuxZQ6Sic3wqqc3WWaqxs58gvJrcOuN83HGTCwz3oS5phzU9LthRNE9VrJCFCLUgHeeFnfA==}
     engines: {node: '>=18'}
+
+  unified@11.0.5:
+    resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
 
   union@0.5.0:
     resolution: {integrity: sha512-N6uOhuW6zO95P3Mel2I2zMsbsanvvtgn6jVqJv4vbVcz/JN0OkL9suomjQGmWtxJQXOCqUJvquc1sMeNz/IwlA==}
@@ -30446,6 +30726,15 @@ snapshots:
       '@codemirror/view': 6.43.15
       '@lezer/common': 1.5.4
 
+  '@codemirror/lang-angular@0.1.4':
+    dependencies:
+      '@codemirror/lang-html': 6.4.12
+      '@codemirror/lang-javascript': 6.2.5
+      '@codemirror/language': 6.13.1
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
+
   '@codemirror/lang-cpp@6.0.3':
     dependencies:
       '@codemirror/language': 6.13.1
@@ -30494,10 +30783,40 @@ snapshots:
       '@lezer/common': 1.5.4
       '@lezer/javascript': 1.5.6
 
+  '@codemirror/lang-jinja@6.0.1':
+    dependencies:
+      '@codemirror/autocomplete': 6.20.4
+      '@codemirror/lang-html': 6.4.12
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.43.15
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
+
   '@codemirror/lang-json@6.0.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@lezer/json': 1.0.3
+
+  '@codemirror/lang-less@6.0.2':
+    dependencies:
+      '@codemirror/lang-css': 6.3.1
+      '@codemirror/language': 6.13.1
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
+
+  '@codemirror/lang-liquid@6.3.4':
+    dependencies:
+      '@codemirror/autocomplete': 6.20.4
+      '@codemirror/lang-html': 6.4.12
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.43.15
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
 
   '@codemirror/lang-markdown@6.5.2':
     dependencies:
@@ -30530,6 +30849,14 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@lezer/rust': 1.0.3
 
+  '@codemirror/lang-sass@6.0.2':
+    dependencies:
+      '@codemirror/lang-css': 6.3.1
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@lezer/common': 1.5.4
+      '@lezer/sass': 1.1.0
+
   '@codemirror/lang-sql@6.10.0':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
@@ -30543,6 +30870,13 @@ snapshots:
     dependencies:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/lang-javascript': 6.2.5
+      '@codemirror/language': 6.13.1
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
+
+  '@codemirror/lang-wast@6.0.2':
+    dependencies:
       '@codemirror/language': 6.13.1
       '@lezer/common': 1.5.4
       '@lezer/highlight': 1.2.5
@@ -30566,6 +30900,32 @@ snapshots:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.11
       '@lezer/yaml': 1.0.4
+
+  '@codemirror/language-data@6.5.2':
+    dependencies:
+      '@codemirror/lang-angular': 0.1.4
+      '@codemirror/lang-cpp': 6.0.3
+      '@codemirror/lang-css': 6.3.1
+      '@codemirror/lang-go': 6.0.1
+      '@codemirror/lang-html': 6.4.12
+      '@codemirror/lang-java': 6.0.2
+      '@codemirror/lang-javascript': 6.2.5
+      '@codemirror/lang-jinja': 6.0.1
+      '@codemirror/lang-json': 6.0.2
+      '@codemirror/lang-less': 6.0.2
+      '@codemirror/lang-liquid': 6.3.4
+      '@codemirror/lang-markdown': 6.5.2
+      '@codemirror/lang-php': 6.0.2
+      '@codemirror/lang-python': 6.2.1
+      '@codemirror/lang-rust': 6.0.2
+      '@codemirror/lang-sass': 6.0.2
+      '@codemirror/lang-sql': 6.10.0
+      '@codemirror/lang-vue': 0.1.3
+      '@codemirror/lang-wast': 6.0.2
+      '@codemirror/lang-xml': 6.1.0
+      '@codemirror/lang-yaml': 6.1.3
+      '@codemirror/language': 6.13.1
+      '@codemirror/legacy-modes': 6.5.5
 
   '@codemirror/language@6.13.1':
     dependencies:
@@ -30598,6 +30958,13 @@ snapshots:
       '@marijn/find-cluster-break': 1.0.4
 
   '@codemirror/streamparser@6.0.0': {}
+
+  '@codemirror/theme-one-dark@6.1.3':
+    dependencies:
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.43.15
+      '@lezer/highlight': 1.2.5
 
   '@codemirror/view@6.43.15':
     dependencies:
@@ -30755,6 +31122,10 @@ snapshots:
       '@deepseek-ai/cordis': link:packages/dsh/vendor/cordis
 
   '@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:packages/dsh/vendor/cordis
+
+  '@deepseek-ai/dsh-client-ui-session@0.2.2-rc.2(@deepseek-ai/cordis@packages+dsh+vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:packages/dsh/vendor/cordis
 
@@ -31609,6 +31980,17 @@ snapshots:
       lodash.isundefined: 3.0.1
       lodash.uniq: 4.5.0
 
+  '@floating-ui/core@1.8.0':
+    dependencies:
+      '@floating-ui/utils': 0.2.12
+
+  '@floating-ui/dom@1.8.0':
+    dependencies:
+      '@floating-ui/core': 1.8.0
+      '@floating-ui/utils': 0.2.12
+
+  '@floating-ui/utils@0.2.12': {}
+
   '@formkit/auto-animate@0.10.0': {}
 
   '@formulajs/formulajs@2.9.3':
@@ -32130,6 +32512,12 @@ snapshots:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.11
 
+  '@lezer/sass@1.1.0':
+    dependencies:
+      '@lezer/common': 1.5.4
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.11
+
   '@lezer/xml@1.0.6':
     dependencies:
       '@lezer/common': 1.5.4
@@ -32177,6 +32565,287 @@ snapshots:
       koffi: 3.3.6
       node-pty: 1.1.0
       semver: 7.8.5
+
+  '@milkdown/components@7.23.1(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)(typescript@6.0.3)':
+    dependencies:
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.43.15
+      '@floating-ui/dom': 1.8.0
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/plugin-diff': 7.23.1
+      '@milkdown/plugin-tooltip': 7.23.1
+      '@milkdown/preset-commonmark': 7.23.1
+      '@milkdown/preset-gfm': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      '@milkdown/utils': 7.23.1
+      '@types/lodash-es': 4.17.12
+      clsx: 2.1.1
+      dompurify: 3.4.17
+      lodash-es: 4.18.1
+      nanoid: 6.0.2
+      unist-util-visit: 5.1.0
+      vue: 3.5.42(typescript@6.0.3)
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
+
+  '@milkdown/core@7.23.1':
+    dependencies:
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      remark-parse: 11.0.0
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/crepe@7.23.1(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)(typescript@6.0.3)':
+    dependencies:
+      '@codemirror/commands': 6.11.1
+      '@codemirror/language': 6.13.1
+      '@codemirror/language-data': 6.5.2
+      '@codemirror/state': 6.7.6
+      '@codemirror/theme-one-dark': 6.1.3
+      '@codemirror/view': 6.43.15
+      '@milkdown/kit': 7.23.1(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)(typescript@6.0.3)
+      clsx: 2.1.1
+      codemirror: 6.0.2
+      dompurify: 3.4.17
+      katex: 0.19.1
+      prosemirror-virtual-cursor: 0.4.2(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0)
+      remark-math: 6.0.0
+      unist-util-visit: 5.1.0
+      vue: 3.5.42(typescript@6.0.3)
+    transitivePeerDependencies:
+      - prosemirror-model
+      - prosemirror-state
+      - prosemirror-view
+      - supports-color
+      - typescript
+
+  '@milkdown/ctx@7.23.1':
+    dependencies:
+      '@milkdown/exception': 7.23.1
+
+  '@milkdown/exception@7.23.1': {}
+
+  '@milkdown/kit@7.23.1(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)(typescript@6.0.3)':
+    dependencies:
+      '@milkdown/components': 7.23.1(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)(typescript@6.0.3)
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/plugin-block': 7.23.1
+      '@milkdown/plugin-clipboard': 7.23.1
+      '@milkdown/plugin-cursor': 7.23.1
+      '@milkdown/plugin-diff': 7.23.1
+      '@milkdown/plugin-history': 7.23.1
+      '@milkdown/plugin-indent': 7.23.1
+      '@milkdown/plugin-listener': 7.23.1
+      '@milkdown/plugin-slash': 7.23.1
+      '@milkdown/plugin-streaming': 7.23.1
+      '@milkdown/plugin-tooltip': 7.23.1
+      '@milkdown/plugin-trailing': 7.23.1
+      '@milkdown/plugin-upload': 7.23.1
+      '@milkdown/preset-commonmark': 7.23.1
+      '@milkdown/preset-gfm': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - '@codemirror/language'
+      - '@codemirror/state'
+      - '@codemirror/view'
+      - supports-color
+      - typescript
+
+  '@milkdown/plugin-block@7.23.1':
+    dependencies:
+      '@floating-ui/dom': 1.8.0
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+      '@types/lodash-es': 4.17.12
+      lodash-es: 4.18.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-clipboard@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-cursor@7.23.1':
+    dependencies:
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+      prosemirror-drop-indicator: 0.1.4
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-diff@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-history@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-indent@7.23.1':
+    dependencies:
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-listener@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@types/lodash-es': 4.17.12
+      lodash-es: 4.18.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-slash@7.23.1':
+    dependencies:
+      '@floating-ui/dom': 1.8.0
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+      '@types/lodash-es': 4.17.12
+      lodash-es: 4.18.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-streaming@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/plugin-diff': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-tooltip@7.23.1':
+    dependencies:
+      '@floating-ui/dom': 1.8.0
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+      '@types/lodash-es': 4.17.12
+      lodash-es: 4.18.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-trailing@7.23.1':
+    dependencies:
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/plugin-upload@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/utils': 7.23.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/preset-commonmark@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      '@milkdown/utils': 7.23.1
+      remark-inline-links: 7.0.0
+      unist-util-visit: 5.1.0
+      unist-util-visit-parents: 6.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/preset-gfm@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/preset-commonmark': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      '@milkdown/utils': 7.23.1
+      prosemirror-safari-ime-span: 1.0.2
+      remark-gfm: 4.0.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/prose@7.23.1':
+    dependencies:
+      '@milkdown/exception': 7.23.1
+      prosemirror-changeset: 2.4.6
+      prosemirror-commands: 1.7.2
+      prosemirror-dropcursor: 1.8.4
+      prosemirror-gapcursor: 1.4.1
+      prosemirror-history: 1.5.2
+      prosemirror-inputrules: 1.7.0
+      prosemirror-keymap: 1.2.3
+      prosemirror-model: 1.25.13
+      prosemirror-schema-list: 1.6.1
+      prosemirror-state: 1.4.4
+      prosemirror-tables: 1.8.5
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.44.0
+
+  '@milkdown/transformer@7.23.1':
+    dependencies:
+      '@milkdown/exception': 7.23.1
+      '@milkdown/prose': 7.23.1
+      remark: 15.0.1
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/utils@7.23.1':
+    dependencies:
+      '@milkdown/core': 7.23.1
+      '@milkdown/ctx': 7.23.1
+      '@milkdown/exception': 7.23.1
+      '@milkdown/prose': 7.23.1
+      '@milkdown/transformer': 7.23.1
+      nanoid: 6.0.2
+    transitivePeerDependencies:
+      - supports-color
 
   '@mixmark-io/domino@2.2.0': {}
 
@@ -32320,6 +32989,8 @@ snapshots:
   '@noble/hashes@2.4.0': {}
 
   '@nodable/entities@3.1.0': {}
+
+  '@ocavue/utils@1.13.0': {}
 
   '@octokit/openapi-types@29.0.1': {}
 
@@ -34151,6 +34822,8 @@ snapshots:
 
   b4a@1.9.0: {}
 
+  bail@2.0.2: {}
+
   balanced-match@1.0.2: {}
 
   balanced-match@4.0.4: {}
@@ -34468,6 +35141,16 @@ snapshots:
   clone@2.1.2: {}
 
   clsx@2.1.1: {}
+
+  codemirror@6.0.2:
+    dependencies:
+      '@codemirror/autocomplete': 6.20.4
+      '@codemirror/commands': 6.11.1
+      '@codemirror/language': 6.13.1
+      '@codemirror/lint': 6.9.7
+      '@codemirror/search': 6.7.2
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.43.15
 
   color-convert@2.0.1:
     dependencies:
@@ -36451,11 +37134,15 @@ snapshots:
       jwa: 2.0.1
       safe-buffer: 5.2.1
 
-  katex@0.16.47:
+  katex@0.18.11:
+    dependencies:
+      commander: 15.0.0
+
+  katex@0.18.2:
     dependencies:
       commander: 8.3.0
 
-  katex@0.18.11:
+  katex@0.19.1:
     dependencies:
       commander: 15.0.0
 
@@ -36777,6 +37464,12 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
+  mdast-util-definitions@6.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      '@types/unist': 3.0.3
+      unist-util-visit: 5.1.0
+
   mdast-util-find-and-replace@3.0.3:
     dependencies:
       '@types/mdast': 4.0.4
@@ -36928,7 +37621,7 @@ snapshots:
       dompurify: 3.4.17
       es-toolkit: 1.52.0
       fastdom: 1.0.12
-      katex: 0.16.47
+      katex: 0.18.2
       khroma: 2.1.0
       marked: 16.4.2
       roughjs: 4.6.6
@@ -37018,7 +37711,7 @@ snapshots:
     dependencies:
       '@types/katex': 0.16.8
       devlop: 1.1.0
-      katex: 0.16.47
+      katex: 0.18.2
       micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
@@ -37222,6 +37915,8 @@ snapshots:
       readable-stream: 3.6.2
 
   nanoid@3.3.20: {}
+
+  nanoid@6.0.2: {}
 
   napi-build-utils@2.0.0: {}
 
@@ -37445,6 +38140,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
       word-wrap: 1.2.5
+
+  orderedmap@2.1.1: {}
 
   own-keys@1.0.2:
     dependencies:
@@ -37678,6 +38375,98 @@ snapshots:
 
   property-information@7.2.0: {}
 
+  prosemirror-changeset@2.4.6:
+    dependencies:
+      prosemirror-transform: 1.12.7
+
+  prosemirror-commands@1.7.2:
+    dependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+
+  prosemirror-drop-indicator@0.1.4:
+    dependencies:
+      '@ocavue/utils': 1.13.0
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-view: 1.44.0
+
+  prosemirror-dropcursor@1.8.4:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.44.0
+
+  prosemirror-gapcursor@1.4.1:
+    dependencies:
+      prosemirror-keymap: 1.2.3
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-view: 1.44.0
+
+  prosemirror-history@1.5.2:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.44.0
+      rope-sequence: 1.3.4
+
+  prosemirror-inputrules@1.7.0:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+
+  prosemirror-keymap@1.2.3:
+    dependencies:
+      prosemirror-state: 1.4.4
+      w3c-keyname: 2.2.8
+
+  prosemirror-model@1.25.13:
+    dependencies:
+      orderedmap: 2.1.1
+
+  prosemirror-safari-ime-span@1.0.2:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-view: 1.44.0
+
+  prosemirror-schema-list@1.6.1:
+    dependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+
+  prosemirror-state@1.4.4:
+    dependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.44.0
+
+  prosemirror-tables@1.8.5:
+    dependencies:
+      prosemirror-keymap: 1.2.3
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.44.0
+
+  prosemirror-transform@1.12.7:
+    dependencies:
+      prosemirror-model: 1.25.13
+
+  prosemirror-view@1.44.0:
+    dependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.7
+
+  prosemirror-virtual-cursor@0.4.2(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.0):
+    optionalDependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-view: 1.44.0
+
   protobufjs@7.6.6:
     dependencies:
       '@protobufjs/aspromise': 1.1.2
@@ -37860,6 +38649,56 @@ snapshots:
       get-proto: 1.0.1
       gopd: 1.2.0
       set-function-name: 2.0.2
+
+  remark-gfm@4.0.1:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-gfm: 3.1.0(supports-color@9.4.0)
+      micromark-extension-gfm: 3.0.0
+      remark-parse: 11.0.0
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-inline-links@7.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-definitions: 6.0.0
+      unist-util-visit: 5.1.0
+
+  remark-math@6.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-math: 3.0.0(supports-color@9.4.0)
+      micromark-extension-math: 3.1.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-parse@11.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-from-markdown: 2.1.0(supports-color@9.4.0)
+      micromark-util-types: 2.0.3
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-stringify@11.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-to-markdown: 2.2.0
+      unified: 11.0.5
+
+  remark@15.0.1:
+    dependencies:
+      '@types/mdast': 4.0.4
+      remark-parse: 11.0.0
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
 
   require-directory@2.1.1: {}
 
@@ -38046,6 +38885,8 @@ snapshots:
       '@rollup/rollup-win32-x64-gnu': 4.64.7
       '@rollup/rollup-win32-x64-msvc': 4.64.7
       fsevents: 2.3.3
+
+  rope-sequence@1.3.4: {}
 
   roughjs@4.6.6:
     dependencies:
@@ -38748,6 +39589,8 @@ snapshots:
 
   trim-lines@3.0.1: {}
 
+  trough@2.2.0: {}
+
   truncate-utf8-bytes@1.0.2:
     dependencies:
       utf8-byte-length: 1.0.5
@@ -38969,6 +39812,16 @@ snapshots:
       tiny-inflate: 1.0.3
 
   unicorn-magic@0.3.0: {}
+
+  unified@11.0.5:
+    dependencies:
+      '@types/unist': 3.0.3
+      bail: 2.0.2
+      devlop: 1.1.0
+      extend: 3.0.2
+      is-plain-obj: 4.1.0
+      trough: 2.2.0
+      vfile: 6.0.3
 
   union@0.5.0:
     dependencies:

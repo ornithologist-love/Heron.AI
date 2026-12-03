@@ -29,7 +29,8 @@ import { registerChatMarkdownMentions } from './chat-mentions.ts'
 import type { SettingsSectionIconOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { awaitBootDecision, type BootDecision } from './prefs.ts'
 import { SideCardSection } from './SideCardSection.tsx'
-import { api } from './api.ts'
+import { api, type SessionScope } from './api.ts'
+import { registerFileOpenNotice } from './file-open-notice.ts'
 import { LOCALE_NS, attachLocale, attachBetterLocale, t, zh, en } from './locales.ts'
 import { loadChunk } from './chunk-loader.ts'
 import css from './sidebar.module.css'
@@ -166,12 +167,33 @@ export function apply(ctx: Context): void {
   // registrations (the official createXXXStore() factory rule — no
   // module-level singleton).
   const sidebarStore = createSidebarStore()
+  const reportFileOpenFailure = registerFileOpenNotice(ctx)
+  const fileOpenLifetime = new AbortController()
+  ctx.effect(() => () => fileOpenLifetime.abort(), 'dsh-better-sidebar: file-open checks')
+  const pendingFileChecks = new Map<string, Promise<string | undefined>>()
+  const resolveFileOpen = (scope: SessionScope, path: string): Promise<string | undefined> => {
+    const key = JSON.stringify([scope.sessionId, scope.cwd, scope.repoRoot, path])
+    const pending = pendingFileChecks.get(key)
+    if (pending !== undefined) return pending
+    const { signal } = fileOpenLifetime
+    const request = api.fsStat(scope, path, signal).then(result => {
+      if (signal.aborted) return undefined
+      if (result.kind !== 'missing') return result.path
+      reportFileOpenFailure(t('editorFileNotFound', { path }))
+      return undefined
+    }, (error: unknown) => {
+      if (!signal.aborted) reportFileOpenFailure(error instanceof Error ? error.message : String(error))
+      return undefined
+    }).finally(() => { pendingFileChecks.delete(key) })
+    pendingFileChecks.set(key, request)
+    return request
+  }
   // The sidebar registry service: external plugins register tab types and
   // file previewers through `ctx.betterSidebar.registerTab/registerFileViewer`.
   // Published before the panel mounts so consumers injecting 'betterSidebar'
   // are ready by the time the sidebar renders.
   const service = createBetterSidebarService(sidebarStore, (sessionId, tabId) =>
-    compatibility?.right.closeDockTab(sessionId, tabId) ?? false)
+    compatibility?.right.closeDockTab(sessionId, tabId) ?? false, resolveFileOpen)
   const compatibility = createSidebarRightCompatibility(ctx, service, sidebarStore)
   const workbenchMount = compatibility?.mount ?? registerNativeTabSlots(ctx, false)
   ctx.provide('betterSidebar', service)
@@ -410,9 +432,8 @@ export function apply(ctx: Context): void {
           // `linkOpening` setting plus the host's own browser tab — a kind
           // the Web profile leaves disabled — so `preventDefault`ing an
           // unclaimed link would swallow it (the host's `MarkdownAnchor`
-          // does not re-check `defaultPrevented`, and plugin-drawn markdown
-          // — editor previews, HTML previews, diff
-          // panes — would lose the click entirely). Host-rendered chat prose
+          // does not re-check `defaultPrevented`, and plugin-drawn Markdown
+          // in editor or diff panes would lose the click entirely). Host-rendered chat prose
           // therefore goes back to the host's `openExternalLink`, and
           // plugin-drawn markdown to the anchor's own `window.open`.
           const urlTargetOf = (url: URL): string | undefined => {

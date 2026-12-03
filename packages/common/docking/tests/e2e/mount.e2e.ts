@@ -607,11 +607,12 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await page.screenshot({ path: 'test-results/mount-final.png' })
 })
 
-test('the workbench Code fallback saves Markdown source', async ({ page }) => {
+test('the workbench Code fallback saves Markdown source', { tag: '@mount-smoke' }, async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(String(error)))
   await gotoPage(page)
   await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached()
   await dismissOnboarding(page)
-  await sendFirstMessage(page)
 
   const toggle = page.locator('[data-dsh-panel-toggle="right"]:visible').first()
   await expect(toggle).toBeVisible()
@@ -637,6 +638,7 @@ test('the workbench Code fallback saves Markdown source', async ({ page }) => {
   await expect.poll(() => readFileSync(seededReadme, 'utf8')).toBe(
     SEEDED_README_SOURCE.replace('Editable marker.', 'Editable marker. saved'),
   )
+  expect(pageErrors).toEqual([])
 })
 
 test('the bottom workbench opens the plugin terminal (#774) without shadowing the host terminal', async ({ page }) => {

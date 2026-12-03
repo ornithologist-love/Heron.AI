@@ -76,8 +76,8 @@ const tool = vi.hoisted(() => ({
   payload: 'PK\u0003\u0004 fake archive bytes\n',
   /** Non-probe invocations, in order. */
   runs: 0,
-  /** Children handed out for a run, so teardown assertions can read `kill`. */
-  children: [] as Array<{ kill: (signal?: string) => boolean }>,
+  /** Spawned archive processes a test can finish explicitly. */
+  children: [] as EventEmitter[],
 }))
 
 vi.mock('node:child_process', async () => {
@@ -798,23 +798,35 @@ describe('archive.build / archive.status through the mounted host', () => {
     const ws = workspace('cap')
     writeFileSync(join(ws, 'a.txt'), 'a')
     tool.mode = 'hang'
-    for (let index = 0; index < ARCHIVE_MAX_BUILDING; index += 1) {
-      const accepted = await post(api, 'archive.build', {
+    const ids: string[] = []
+    try {
+      for (let index = 0; index < ARCHIVE_MAX_BUILDING; index += 1) {
+        const accepted = await post(api, 'archive.build', {
+          sessionId: 's-cap',
+          cwd: ws,
+          name: `a${index}`,
+          paths: [join(ws, 'a.txt')],
+        })
+        expect(accepted.status).toBe(200)
+        ids.push((accepted.envelope.value as { id: string }).id)
+      }
+      const refused = await post(api, 'archive.build', {
         sessionId: 's-cap',
         cwd: ws,
-        name: `a${index}`,
+        name: 'one-too-many',
         paths: [join(ws, 'a.txt')],
       })
-      expect(accepted.status).toBe(200)
+      expect(refused.status).toBe(409)
+      expect(refused.envelope.error?.message).toMatch(/too many archives/)
+    } finally {
+      // Packing is detached. Let each accepted build register its child
+      // before simulating exit, then wait for it to close its output handle.
+      await vi.waitFor(() => {
+        if (tool.children.length < ids.length) throw new Error('archive children have not all started')
+      })
+      for (const child of tool.children) child.emit('close', null)
+      await Promise.all(ids.map(id => waitForSettled(api, id, 's-cap')))
     }
-    const refused = await post(api, 'archive.build', {
-      sessionId: 's-cap',
-      cwd: ws,
-      name: 'one-too-many',
-      paths: [join(ws, 'a.txt')],
-    })
-    expect(refused.status).toBe(409)
-    expect(refused.envelope.error?.message).toMatch(/too many archives/)
   })
 
   it('accepts a selection outside the session cwd (no fence)', async () => {

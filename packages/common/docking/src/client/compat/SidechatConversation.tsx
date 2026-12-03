@@ -1,4 +1,6 @@
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 
 export const SIDECHAT_CONVERSATION = 'better-sidebar.sidechat.conversation'
 
@@ -14,11 +16,11 @@ function SidechatChatView({ renderSlot, hideInheritedSeed }: ConversationViewsPr
 }
 
 export function SidechatConversation({
-  sessionId, useSession, useConversation, useSessions, renderFactorySlot,
-}: Pick<ConversationViewsProps, 'sessionId' | 'useSession' | 'useConversation' | 'useSessions' | 'renderFactorySlot'>) {
+  useSession, useConversation, useSessions, renderFactorySlot,
+}: PropsRuntime<typeof SIDECHAT_CONVERSATION> & PropsRenderFactories) {
   const session = useSession(value => value)
   const hasActiveTargets = useConversation(value => value.activeTargets.size > 0)
-  const summaryBlank = useSessions(state => state.byId[sessionId]?.blank)
+  const summaryBlank = useSessions(state => state.byId[session.sessionId]?.blank)
   const blank = !hasActiveTargets && !session.running && !session.promptAttempted
     && (session.blank || session.awaitingFirstTurn)
   const hero = blank && (session.openState === 'open' || summaryBlank === true)

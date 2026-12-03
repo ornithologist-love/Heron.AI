@@ -7,7 +7,7 @@
  * pins the request to the ORIGIN ROOT. Behind a reverse proxy that serves the
  * GUI at `https://host/dataops/proxy/3080/`, the browser therefore asks
  * `https://host/sidebar/…`: the JSON API 404s, lazy chunks never load, media
- * and HTML previews stay blank, and the WebSockets close with 1006.
+ * stay blank, and the WebSockets close with 1006.
  *
  * These cases pin the resolver's contract (relative path + page prefix), the
  * single base authority (`__DSH_TRANSPORT__` first — the desktop shell's
@@ -17,7 +17,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import './browser-globals.ts'
 import { hostRouteUrl, hostWebSocketUrl } from '../src/client/host-route-url.ts'
-import { archiveDownloadUrl, downloadUrl, htmlUrl, mediaUrl, type SessionScope } from '../src/client/api.ts'
+import { archiveDownloadUrl, downloadUrl, mediaUrl, type SessionScope } from '../src/client/api.ts'
 import { createBetterSidebarService } from '../src/client/service.ts'
 import { createSidebarStore } from '../src/client/state.ts'
 
@@ -51,8 +51,6 @@ describe('hostRouteUrl / hostWebSocketUrl', () => {
       .toBe('https://host.example.test/dataops/proxy/3080/sidebar/upload?sessionId=s')
     expect(hostRouteUrl('sidebar/file?sessionId=s&path=%2Fws%2Fa.png', PROXY).href)
       .toBe('https://host.example.test/dataops/proxy/3080/sidebar/file?sessionId=s&path=%2Fws%2Fa.png')
-    expect(hostRouteUrl('sidebar/html/s/ws/index.html', PROXY).href)
-      .toBe('https://host.example.test/dataops/proxy/3080/sidebar/html/s/ws/index.html')
     expect(hostRouteUrl('sidebar/bundle/editor.js', PROXY).href)
       .toBe('https://host.example.test/dataops/proxy/3080/sidebar/bundle/editor.js')
     expect(hostRouteUrl('sidebar/archive?sessionId=s&id=a', PROXY).href)
@@ -124,14 +122,12 @@ describe('hostRouteUrl / hostWebSocketUrl', () => {
 })
 
 describe('the real call sites resolve through the page prefix', () => {
-  it('builds the media, download, HTML and archive URLs under the prefix', async () => {
+  it('builds the media, download and archive URLs under the prefix', async () => {
     await withPageBase(PROXY, () => {
       expect(mediaUrl(scope, '/ws/img/a.png'))
         .toBe('https://host.example.test/dataops/proxy/3080/sidebar/file?sessionId=s1&path=%2Fws%2Fimg%2Fa.png&cwd=%2Fws')
       expect(downloadUrl(scope, '/ws/img/a.png'))
         .toBe('https://host.example.test/dataops/proxy/3080/sidebar/file?sessionId=s1&path=%2Fws%2Fimg%2Fa.png&cwd=%2Fws&download=1')
-      expect(htmlUrl({ sessionId: 's1' }, '/ws/index.html'))
-        .toBe('https://host.example.test/dataops/proxy/3080/sidebar/html/s1/ws/index.html')
       expect(archiveDownloadUrl({ sessionId: 's1' }, 'job-1'))
         .toBe('https://host.example.test/dataops/proxy/3080/sidebar/archive?sessionId=s1&id=job-1')
     })

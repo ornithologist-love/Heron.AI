@@ -4,8 +4,8 @@
  * Both halves of that matter and both are pinned here with a REAL node:http
  * server, because the properties under test are wire properties:
  *
- * - `/sidebar/file` and `/sidebar/html` used to `readFile()` the whole file
- *   and `res.end()` it, with a 20 MiB `mediaLimit` refusing anything larger.
+ * - `/sidebar/file` used to `readFile()` the whole file and `res.end()` it,
+ *   with a 20 MiB `mediaLimit` refusing anything larger.
  *   A 21 MiB file therefore answered 400 before a single byte moved. Now it
  *   streams, so what this spec asserts is that the bytes arrive, that the
  *   length is right, and that the headers survived the rewrite.
@@ -23,7 +23,7 @@ import { join } from 'node:path'
 import { apply } from '../src/index.ts'
 import { writeError, writeJson } from '../src/wire.ts'
 import type { SidebarWebRoute } from '../src/context-types.ts'
-import { removeTree } from './temp-tree.ts'
+import { removeTree, supportsFileSymlinks } from './temp-tree.ts'
 
 interface FakeContext {
   connection: { requestRejection: () => undefined }
@@ -65,7 +65,7 @@ function workspace(name: string): string {
 }
 
 /** Mount the plugin and expose its routes over a real HTTP port. */
-async function serve(workspace: string): Promise<{ origin: string; routes: SidebarWebRoute[] }> {
+async function serve(workspace: string): Promise<{ origin: string }> {
   const routes: SidebarWebRoute[] = []
   const ctx: FakeContext = {
     connection: { requestRejection: () => undefined },
@@ -97,7 +97,7 @@ async function serve(workspace: string): Promise<{ origin: string; routes: Sideb
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('test setup: no port')
-  return { origin: `http://127.0.0.1:${address.port}`, routes }
+  return { origin: `http://127.0.0.1:${address.port}` }
 }
 
 /** The `/sidebar/file` URL for one path. */
@@ -246,63 +246,12 @@ describe('/sidebar/file streams without a size cap', () => {
     expect(again.headers.get('content-length')).toBe(String(OVER_OLD_LIMIT))
     await again.body!.cancel()
   })
-})
-
-describe('/sidebar/html streams without a size cap', () => {
-  it.each([
-    ['style.css', 'text/css', 'body { color: red }'],
-    ['app.js', 'text/javascript', 'document.body.dataset.ready = "yes"'],
-    ['module.mjs', 'text/javascript', 'export const ready = true'],
-    ['STYLE.CSS', 'text/css', 'body { color: blue }'],
-    ['data.json', 'application/json', '{"ready":true}'],
-    ['font.woff', 'font/woff', 'woff bytes'],
-    ['font.woff2', 'font/woff2', 'woff2 bytes'],
-    ['font.ttf', 'font/ttf', 'ttf bytes'],
-    ['font.otf', 'font/otf', 'otf bytes'],
-    ['module.wasm', 'application/wasm', 'wasm bytes'],
-  ])('serves relative %s resources with a browser-compatible content type', async (name, type, content) => {
-    const ws = workspace('html-assets')
-    writeFileSync(join(ws, 'index.html'), `<link rel="stylesheet" href="style.css"><script src="app.js"></script>`)
-    writeFileSync(join(ws, name), content)
-    const { origin } = await serve(ws)
-    const { encodeHtmlUrl } = await import('../src/html-route.ts')
-    const page = new URL(encodeHtmlUrl('s', join(ws, 'index.html')), origin)
-    const response = await fetch(new URL(name, page))
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe(type)
-    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(await response.text()).toBe(content)
-  })
-
-  it('serves a page past the retired mediaLimit with the sandbox CSP', async () => {
-    const ws = workspace('html')
-    const target = join(ws, 'page.html')
-    // Big enough to have been refused by the old cap, and valid HTML.
-    const filler = `<!-- ${'x'.repeat(1024)} -->\n`
-    writeFileSync(target, `<html><body>ok</body></html>\n${filler.repeat(21 * 1024)}`)
-    const { origin, routes } = await serve(ws)
-    expect(routes.some(route => route.path === '/sidebar/html' && route.kind === 'prefix')).toBe(true)
-
-    // `/sidebar/html` is served by path-encoded URL only (html-route.ts); the
-    // encoding itself has its own spec, so this reuses the same pair of helpers
-    // the client does rather than inventing a third spelling.
-    const { encodeHtmlUrl } = await import('../src/html-route.ts')
-    const url = new URL(encodeHtmlUrl('s', target), origin)
-    const response = await fetch(url, { headers: { host: '127.0.0.1' } })
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-security-policy'))
-      .toBe("sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'")
-    expect(Number(response.headers.get('content-length'))).toBeGreaterThan(20 * 1024 * 1024)
-    await response.body!.cancel()
-  })
-
-  it('serves a file reached through a symlink', async () => {
-    const ws = workspace('html-link')
+  it.runIf(supportsFileSymlinks())('serves a file reached through a symlink', async () => {
+    const ws = workspace('file-link')
     const real = join(ws, 'real.css')
     writeFileSync(real, 'body { color: red }\n')
-    symlinkSync(real, join(ws, 'link.css'))
+    symlinkSync(real, join(ws, 'link.css'), 'file')
     const { origin } = await serve(ws)
-    // Resolved through the file route (the html route shares the resolver).
     const response = await fetch(fileUrl(origin, ws, join(ws, 'link.css')))
     expect(response.status).toBe(200)
     expect(await response.text()).toBe('body { color: red }\n')

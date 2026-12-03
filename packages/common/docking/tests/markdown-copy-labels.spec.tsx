@@ -1,17 +1,10 @@
-/**
- * Rendered Markdown copy-label spec: the fence copy buttons ("复制" / "Copy")
- * must follow the DSH locale service through `codeLabels` — the DSH
- * MarkdownText/CodeBlock are cordis-free and fall back to HARDCODED Chinese
- * when the caller omits the labels, so TextEditor must pass its own
- * dictionary copy (`t('copy')` / `t('copied')`), re-evaluated per render.
- * A fenced code widget uses the label from the editor's current locale.
- */
+/** Fenced code in the rendered Markdown editor uses the host's locale. */
 // @vitest-environment jsdom
-import { describe, expect, it, afterEach } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react-dom/test-utils'
 import { renderRoot, setupReactAct } from './test-utils.ts'
 import { createElement } from 'react'
-import { TextEditor } from './markdown-editor-fixture.tsx'
+import { stubMarkdownRangeLayout, TextEditor } from './markdown-editor-fixture.tsx'
 import { createSidebarStore } from '../src/client/state.ts'
 import { attachLocale } from '../src/client/locales.ts'
 import type { FileViewerProps } from '../src/client/service.ts'
@@ -31,6 +24,7 @@ class FakeLocale {
 }
 
 setupReactAct()
+beforeAll(stubMarkdownRangeLayout)
 
 const CTX = { get: () => undefined } as unknown as Parameters<typeof TextEditor>[0]['ctx']
 
@@ -50,8 +44,21 @@ function viewerProps(overrides: Partial<FileViewerProps> = {}): FileViewerProps 
   }
 }
 
+beforeEach(() => {
+  // Milkdown mounts a code card only after the block enters the viewport.
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly onVisibility: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+    observe(target: Element): void {
+      queueMicrotask(() => this.onVisibility([{ target, isIntersecting: true }]))
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  })
+})
+
 afterEach(() => {
   attachLocale(undefined)
+  vi.unstubAllGlobals()
 })
 
 describe('rendered code block copy labels', () => {
@@ -73,10 +80,13 @@ describe('rendered code block copy labels', () => {
 async function assertCopyLabel(expected: string, unwanted: string): Promise<void> {
   const view = renderRoot(createElement(TextEditor, viewerProps()))
   try {
-    await act(async () => { await Promise.resolve() })
-    const widget = view.container.querySelector('[data-markdown-block="code"]')
-    expect(widget?.innerHTML).toContain(expected)
-    expect(widget?.innerHTML).not.toContain(unwanted)
+    await act(async () => {
+      await vi.waitFor(() => {
+        const labels = [...view.container.querySelectorAll('button')].map(button => button.textContent?.trim())
+        expect(labels).toContain(expected)
+        expect(labels).not.toContain(unwanted)
+      })
+    })
   } finally {
     await act(async () => { view.unmount() })
   }

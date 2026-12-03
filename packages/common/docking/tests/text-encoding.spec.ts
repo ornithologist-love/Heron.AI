@@ -1,3 +1,4 @@
+// Anchor: packages/common/docking/docs/host-contracts.md
 import { afterAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -55,6 +56,15 @@ describe('text encoding', () => {
 
   it('keeps NUL-heavy non-Unicode data binary', () => {
     expect(decodeTextBytes(Buffer.from([0x89, 0x50, 0x00, 0x01, 0x02, 0x03]))).toBeNull()
+  })
+
+  it('classifies media signatures without relying on NUL bytes and keeps SVG source text', () => {
+    const pdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nendobj\n%%EOF\n')
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0x01])
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
+    expect(decodeTextBytes(pdf)).toBeNull()
+    expect(decodeTextBytes(jpeg)).toBeNull()
+    expect(decodeTextBytes(Buffer.from(svg))?.content).toBe(svg)
   })
 
   it('keeps 16-bit little-endian data binary instead of reading it as UTF-16 text', () => {

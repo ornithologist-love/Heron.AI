@@ -1,7 +1,7 @@
 /**
  * dsh-better-sidebar host half: the /sidebar JSON API (explorer listing, file
- * read/write, git), the /sidebar/file media route (images), the /sidebar/html
- * preview route, the /sidebar/bundle lazy-chunk route (client code splits),
+ * read/write, git), the /sidebar/file route for media and downloads, the
+ * /sidebar/bundle lazy-chunk route (client code splits),
  * and the WebSocket upgrades. Every route delegates admission to the same
  * public Connection service as the /api gateway (Host/Origin and browser
  * authentication), read per request.
@@ -32,7 +32,6 @@ import { createWorkspaceFile, mkdirWorkspaceEntry, renameWorkspaceEntry, removeW
 import { resolveTarget } from './path-security.ts'
 import { searchFiles } from './fs-search.ts'
 import { compileExcludePatterns } from './exclude-patterns.ts'
-import { decodeHtmlUrl } from './html-route.ts'
 import { registerBundleRoute } from './bundle-route.ts'
 import { createDirectoryWatchers, type DirectoryWatchers } from './fs-watch.ts'
 import { launchExternal } from './open-external.ts'
@@ -90,7 +89,7 @@ export type {
   FileFetchStrategy,
   ExternalWorkspacePreset,
 } from './client/service.ts'
-export type { FileEditorCodeMirror, FileEditorPresentation, FileMarkdownRendering, MarkdownEditorBlock, MarkdownFenceSyntax } from './client/file-editor-presentation.ts'
+export type { FileEditorCodeMirror, FileEditorPresentation, FileEditorSurfaceProps, FileMarkdownRendering, MarkdownEditorBlock, MarkdownFenceSyntax } from './client/file-editor-presentation.ts'
 // The archive disposition helper is exercised directly by the archive specs:
 // the RFC 5987 header shape is its own contract, testable without a mount.
 export { contentDispositionOf } from './archive-route.ts'
@@ -155,7 +154,7 @@ const MEDIA_TYPES: Record<string, string> = {
   '.opus': 'audio/ogg',
 }
 
-/** Content type served by /sidebar/file and /sidebar/html; unknowns use a binary-safe fallback. */
+/** Content type served by /sidebar/file; unknowns use a binary-safe fallback. */
 export function mediaTypeForPath(path: string): string {
   return MEDIA_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream'
 }
@@ -778,6 +777,14 @@ function buildApi(
       cwdInFlight.delete(key)
     }
   }
+  const filePathOf = async (payload: unknown): Promise<string> => {
+    const { cwd } = await cwdOf(payload)
+    // File links are session-relative. Git callers must supply an absolute
+    // path or explicitly select a repository.
+    const selected = selectedRepoOf(payload)
+    const base = selected === undefined ? cwd : await git.repoRoot(cwd, selected)
+    return resolveTarget(base, requireString(payload, 'path'))
+  }
   /** Resolve the optional Git-panel checkout selector against the selected
    * session repository. Unlike `cwd`, `worktree` is never trusted directly. */
   const gitCwdOf = async (payload: unknown): Promise<{ sessionId: string; cwd: string }> => {
@@ -893,24 +900,25 @@ function buildApi(
       const query = requireString(payload, 'query')
       return searchFiles(cwd, query, { exclude: compileExcludePatterns(record.exclude, cwd) })
     },
-    'fs.read': async (payload) => {
-      const { cwd } = await cwdOf(payload)
-      // File links are session-relative. Git callers must provide an absolute
-      // path or explicitly select a repository; missing files never change base.
-      const selected = selectedRepoOf(payload)
-      const base = selected === undefined ? cwd : await git.repoRoot(cwd, selected)
-      const path = resolveTarget(base, requireString(payload, 'path'))
-      return await readText(path)
+    'fs.stat': async (payload) => {
+      const path = await filePathOf(payload)
+      const info = await stat(path).catch((error: unknown) => {
+        const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined
+        if (code === 'ENOENT' || code === 'ENOTDIR') return undefined
+        throw fileReadError(path, error)
+      })
+      if (info === undefined) return { kind: 'missing' }
+      if (info.isFile()) return { kind: 'file', path }
+      if (info.isDirectory()) return { kind: 'directory', path }
+      throw new SidebarError('fs-error', `"${path}" is not a regular file or directory`)
     },
+    'fs.read': async (payload) => readText(await filePathOf(payload)),
     // One byte window of a large text file, for the read-only paged preview.
     // The window is line-aligned by the host, so the client can treat each
     // response as whole lines (and, for a `.jsonl`, whole records) without
     // having to re-split anything.
     'fs.readPage': async (payload) => {
-      const { cwd } = await cwdOf(payload)
-      const selected = selectedRepoOf(payload)
-      const base = selected === undefined ? cwd : await git.repoRoot(cwd, selected)
-      const path = resolveTarget(base, requireString(payload, 'path'))
+      const path = await filePathOf(payload)
       const record = payload as { offset?: unknown } | null
       const offset = typeof record?.offset === 'number' && Number.isFinite(record.offset) && record.offset >= 0
         ? Math.floor(record.offset)
@@ -1893,68 +1901,6 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
     },
   }), 'dsh-better-sidebar: /sidebar/file media route')
 
-
-  // ── HTML preview route (sandboxed HTML + its relative assets) ───────────
-  // Serves files under the session cwd for the built-in HTML previewer. The
-  // URL is path-encoded (see html-route.ts) so the previewed page's relative
-  // assets (./style.css, img/x.png) resolve back into this route with the
-  // session scope intact — a query-encoded URL would drop the scope when the
-  // browser resolves relatives. Every response carries the CSP `sandbox`
-  // directive: inside the editor's iframe the sandbox ATTRIBUTE is the
-  // boundary, this header is defense-in-depth so even a top-level load of
-  // the URL (e.g. a popup opened by a previewed page) stays in an opaque
-  // origin with no same-origin access to the GUI.
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'prefix',
-    path: '/sidebar/html',
-    handler: async (req, res) => {
-      if (!fence(req)) {
-        res.writeHead(403)
-        res.end('forbidden')
-        return
-      }
-      if (req.method !== 'GET') {
-        res.writeHead(405)
-        res.end()
-        return
-      }
-      try {
-        const url = new URL(req.url ?? '/', 'http://dsh.internal')
-        const decoded = decodeHtmlUrl(url.pathname)
-        if (!decoded.ok) {
-          writeError(res, new SidebarError('bad-request', decoded.message, decoded.status))
-          return
-        }
-        const { sessionId, path } = decoded.ref
-        // The session's authoritative cwd (client cwd cannot ride in the URL
-        // — the path encoding has no query; a detached first request falls
-        // back to the process cwd and is normally refused by the workspace
-        // real-path guard, with the same semantics as the media route's
-        // fallback.
-        const cwd = await activeWorktreeRootOf(ctx, sessionId, await sessionCwdOf(ctx, sessionId))
-        const absolute = resolveTarget(cwd, path)
-        const info = await statFileForRoute(absolute)
-        if (!info.isFile()) {
-          throw new SidebarError('fs-error', 'not a file', 400)
-        }
-        const type = mediaTypeForPath(absolute)
-        // Streamed for the same reason as the media route: the previewed page
-        // and every relative asset it pulls through here are unbounded now.
-        await streamFileToResponse(absolute, info.size, res, {
-          'content-type': type === 'text/html' ? 'text/html; charset=utf-8' : type,
-          'cache-control': 'no-cache',
-          'x-content-type-options': 'nosniff',
-          'referrer-policy': 'no-referrer',
-          // The sandbox directive (no allow-same-origin → opaque origin) is
-          // the previewer's security boundary even for top-level loads;
-          // object-src 'none' blocks plugin embeds.
-          'content-security-policy': "sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'",
-        })
-      } catch (error) {
-        writeError(res, error)
-      }
-    },
-  }), 'dsh-better-sidebar: /sidebar/html preview route')
 
   // ── Agent opens push WebSocket ─────────────────────────────────────────
   // Pushes `sidebar_open` requests for one session to the sidebar view: the

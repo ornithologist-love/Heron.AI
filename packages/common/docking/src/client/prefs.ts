@@ -84,12 +84,6 @@ export function parsePrefs(value: unknown): SidebarPrefs {
     customCss: typeof record.customCss === 'string'
       ? record.customCss
       : SIDEBAR_PREFS_DEFAULTS.customCss,
-    htmlViewerNoSandbox: typeof record.htmlViewerNoSandbox === 'boolean'
-      ? record.htmlViewerNoSandbox
-      : SIDEBAR_PREFS_DEFAULTS.htmlViewerNoSandbox,
-    htmlViewerDefaultUnsafe: typeof record.htmlViewerDefaultUnsafe === 'boolean'
-      ? record.htmlViewerDefaultUnsafe
-      : SIDEBAR_PREFS_DEFAULTS.htmlViewerDefaultUnsafe,
     tabsEnabled: booleanMapOf(record.tabsEnabled),
     viewersEnabled: booleanMapOf(record.viewersEnabled),
     pluginSettings: pluginSettingsMapOf(record.pluginSettings),

@@ -1,13 +1,7 @@
 /**
  * The read-only paged preview for a file above the editable threshold.
  *
- * Two row shapes share one accumulator ({@link useTextPager}):
- *
- * - `jsonl` — one row per record, collapsed to a one-line summary and
- *   expandable into the host's `JsonTree`. A page is line-aligned, so a page is
- *   exactly a run of whole records.
- * - everything else — one row per line, monospace, no wrapping (horizontal
- *   scroll), which is the log-viewer shape.
+ * Source is shown as numbered text lines with horizontal scrolling.
  *
  * Scrolling is APPEND-ONLY, like VS Code's output/log view: reaching the bottom
  * pulls the next window and keeps everything already read on screen. There is
@@ -24,13 +18,11 @@
  * Nothing here fetches the document: the file is above the editor's limit
  * precisely because holding it whole is what we are avoiding.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
-import clsx from 'clsx'
-import { IconRefreshOutlineRegular, JsonTree, type JsonTreeLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode, type UIEvent } from 'react'
+import { IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionScope } from './api.ts'
 import { downloadUrl } from './api.ts'
-import { formatByteSize, MAX_EDITABLE_BYTES, MAX_EDITABLE_LABEL, type EditLimitReason } from '../editor-limits.ts'
-import { isJsonlPath, isTreeRecord, parseRecord, summarizeRecord } from './jsonl.ts'
+import { formatByteSize, MAX_EDITABLE_LABEL, type EditLimitReason } from '../editor-limits.ts'
 import { splitLines, useTextPager } from './text-pages.ts'
 import { t } from './locales.ts'
 import css from './sidebar.module.css'
@@ -49,25 +41,6 @@ export const MAX_PREVIEW_ROWS = 50_000
 
 /** Distance from the bottom (px) at which the next page is pulled. */
 const APPEND_THRESHOLD_PX = 320
-
-/** Copy the host's `JsonTree` needs; this plugin owns the wording. */
-function jsonLabels(): JsonTreeLabels {
-  return {
-    // The tree's primitive/compact copy actions are the same gesture as the
-    // code block's copy, so they reuse that wording rather than inventing a
-    // second vocabulary for the same button.
-    copyValue: t('copy'),
-    copyJson: t('copy'),
-    copyPath: t('jsonCopyPath'),
-    copyPrettyJson: t('jsonCopyPrettyJson'),
-    copyCompactJson: t('jsonCopyCompactJson'),
-    copied: t('copied'),
-    copyFailed: t('jsonCopyFailed'),
-    collapseNode: t('jsonCollapseNode'),
-    expandNode: t('jsonExpandNode'),
-    copyButtonTitle: (action) => t('jsonCopyButtonTitle', { action }),
-  }
-}
 
 /**
  * The read-only preview of one over-limit file.
@@ -98,22 +71,7 @@ export function LargeFileView(props: {
   // enforces from its own rendered row count: while `loadAll` walks pages, a
   // render-fresh count lags by however many pages React has not flushed.
   const pager = useTextPager(scope, path, visible, revision, maxRows)
-  const records = isJsonlPath(path)
   const bodyRef = useRef<HTMLDivElement | null>(null)
-  /** Absolute record/line numbers the reader expanded (survives appends). */
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
-  const labels = useMemo(() => jsonLabels(), [])
-
-  /**
-   * Whether this file is over an EDITABLE limit — the byte threshold, or the
-   * long-line probe (#1165) — a different question from "is this view paged".
-   *
-   * A small `.jsonl` opens straight into this record list as its PREVIEW, and
-   * announcing "the file is too large, paged preview only" over a 2 KB file
-   * would be a lie. The host's reason (or the byte threshold, for a caller
-   * that carries none) decides, not the component.
-   */
-  const overLimit = props.reason === 'line' || size > MAX_EDITABLE_BYTES
 
   const rows = useMemo(() => pager.pages.map(splitLines), [pager.pages])
   const totalRows = useMemo(() => rows.reduce((sum, page) => sum + page.length, 0), [rows])
@@ -139,15 +97,6 @@ export function LargeFileView(props: {
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= APPEND_THRESHOLD_PX) maybeLoadMore()
   }
 
-  const toggle = useCallback((number: number): void => {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(number)) next.delete(number)
-      else next.add(number)
-      return next
-    })
-  }, [])
-
   const firstNumber = pager.lineStarts[0] ?? 1
   const lastNumber = Math.max(firstNumber, firstNumber + totalRows - 1)
   /** The footer only means something while there is more to come, or once more
@@ -156,35 +105,33 @@ export function LargeFileView(props: {
 
   return (
     <div className={css.largeFile}>
-      {overLimit && (
-        <div className={css.largeFileNotice}>
-          <span>{props.reason === 'line'
-            ? t('previewLongLineNotice', { size: formatByteSize(size) })
-            : t('previewOnlyNotice', { size: formatByteSize(size), limit: MAX_EDITABLE_LABEL })}</span>
-          <button
-            type="button"
-            className={css.largeFileNoticeAction}
-            disabled={pager.atEnd || pager.atCap || pager.loadingAll}
-            title={pager.atCap ? t('previewRowLimit', { rows: maxRows }) : undefined}
-            onClick={pager.loadAll}
-          >
-            {pager.loadingAll
-              ? t('loadAllProgress', {
-                loaded: formatByteSize(pager.loadedBytes),
-                total: formatByteSize(size),
-              })
-              : t('loadAll')}
-          </button>
-          <a className={css.largeFileDownload} href={downloadUrl(scope, path)} download>
-            {t('downloadToView')}
-          </a>
-        </div>
-      )}
+      <div className={css.largeFileNotice}>
+        <span>{props.reason === 'line'
+          ? t('previewLongLineNotice', { size: formatByteSize(size) })
+          : t('previewOnlyNotice', { size: formatByteSize(size), limit: MAX_EDITABLE_LABEL })}</span>
+        <button
+          type="button"
+          className={css.largeFileNoticeAction}
+          disabled={pager.atEnd || pager.atCap || pager.loadingAll}
+          title={pager.atCap ? t('previewRowLimit', { rows: maxRows }) : undefined}
+          onClick={pager.loadAll}
+        >
+          {pager.loadingAll
+            ? t('loadAllProgress', {
+              loaded: formatByteSize(pager.loadedBytes),
+              total: formatByteSize(size),
+            })
+            : t('loadAll')}
+        </button>
+        <a className={css.largeFileDownload} href={downloadUrl(scope, path)} download>
+          {t('downloadToView')}
+        </a>
+      </div>
       {pager.atCap && (
         <div className={css.editorBanner}>{t('previewRowLimit', { rows: maxRows })}</div>
       )}
       <div
-        className={clsx(css.largeFileBody, records && css.largeFileRecords)}
+        className={css.largeFileBody}
         ref={bodyRef}
         onScroll={onScroll}
       >
@@ -192,27 +139,7 @@ export function LargeFileView(props: {
         {pager.error === null && pager.loading && pager.pages.length === 0 && (
           <div className={css.editorPlaceholder}>{t('loading')}</div>
         )}
-        {pager.error === null && pager.pages.length > 0 && records && (
-          <ol className={css.largeFileList} start={firstNumber}>
-            {rows.flatMap((lines, pageIndex) => {
-              const start = pager.lineStarts[pageIndex] ?? 1
-              return lines.map((line, rowIndex) => {
-                const number = start + rowIndex
-                return (
-                  <RecordRow
-                    key={number}
-                    number={number}
-                    line={line}
-                    expanded={expanded.has(number)}
-                    labels={labels}
-                    onToggle={toggle}
-                  />
-                )
-              })
-            })}
-          </ol>
-        )}
-        {pager.error === null && pager.pages.length > 0 && !records && (
+        {pager.error === null && pager.pages.length > 0 && (
           <div className={css.largeFileLines}>
             {rows.flatMap((lines, pageIndex) => {
               const start = pager.lineStarts[pageIndex] ?? 1
@@ -232,9 +159,7 @@ export function LargeFileView(props: {
       {showFooter && (
         <div className={css.largeFilePager}>
           <span className={css.largeFilePageLabel}>
-            {records
-              ? t('jsonlRecordRange', { from: firstNumber, to: lastNumber })
-              : t('pagedLineRange', { from: firstNumber, to: lastNumber })}
+            {t('pagedLineRange', { from: firstNumber, to: lastNumber })}
             {' · '}
             {`${formatByteSize(pager.loadedBytes)} / ${formatByteSize(size)}`}
           </span>
@@ -253,60 +178,3 @@ export function LargeFileView(props: {
     </div>
   )
 }
-
-/**
- * One JSONL record row: a summary line, expanding into the host's JSON tree.
- *
- * Memoized because appending a page re-renders the whole list: without this,
- * every already-mounted record would be reconciled again on each append, and the
- * list is expected to grow into the tens of thousands. The record is parsed here
- * (rather than by the caller) so the parent's `flatMap` only builds elements.
- */
-const RecordRow = memo(function RecordRow(props: {
-  number: number
-  /** The raw line, shown verbatim when the record does not parse. */
-  line: string
-  expanded: boolean
-  labels: JsonTreeLabels
-  onToggle: (number: number) => void
-}): ReactNode {
-  const { number, line, expanded, labels, onToggle } = props
-  const record = useMemo(() => parseRecord(line), [line])
-  if (!record.ok) {
-    // A blank line is not a broken record — JSONL files normally end with one,
-    // and the host's pages are line-aligned, so it lands as its own row.
-    if (record.error === '') return null
-    return (
-      <li className={clsx(css.largeFileRecord, css.largeFileRecordInvalid)}>
-        <span className={css.largeFileRecordNo} aria-hidden="true">{number}</span>
-        <div className={css.largeFileRecordBody}>
-          <div className={css.largeFileRecordSummary}>{t('jsonlInvalidRecord')}</div>
-          <pre className={css.largeFileRecordRaw}>{line}</pre>
-        </div>
-      </li>
-    )
-  }
-  const value = record.value
-  const tree = isTreeRecord(value)
-  return (
-    <li className={clsx(css.largeFileRecord, expanded && css.largeFileRecordExpanded)}>
-      <span className={css.largeFileRecordNo} aria-hidden="true">{number}</span>
-      <div className={css.largeFileRecordBody}>
-        <button
-          type="button"
-          className={css.largeFileRecordSummary}
-          aria-expanded={tree ? expanded : undefined}
-          disabled={!tree}
-          onClick={() => { onToggle(number) }}
-        >
-          {summarizeRecord(value)}
-        </button>
-        {tree && expanded && (
-          <div className={css.largeFileRecordTree}>
-            <JsonTree data={value} label={`#${number}`} labels={labels} copyable expandTopLevel />
-          </div>
-        )}
-      </div>
-    </li>
-  )
-})

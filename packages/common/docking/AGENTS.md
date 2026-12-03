@@ -4,7 +4,7 @@
 
 | 想找什么 | 去哪 |
 | --- | --- |
-| 发版步骤、版本号同步清单、Release note 模板 | [docs/release.md](docs/release.md) |
+| 工作台交付与上游补丁 | [Heron.AI Git 工作流](../../../Docs/guides/git-workflow.md#工作台源码与上游补丁) |
 | 开发规范细则（构建 / i18n / 皮肤 / 稳态 / 测试矩阵） | [docs/development.md](docs/development.md) |
 | DSH 基线、支持线、抬基线清单 | [docs/dsh-version-adaptation.md](docs/dsh-version-adaptation.md) |
 | 宿主契约（原 §3.4 第 1–13 条，编号不变） | [docs/host-contracts.md](docs/host-contracts.md) |
@@ -35,7 +35,7 @@
 | 改搜索引擎 | check:engines |
 | 抬 DSH 基线 | [docs/dsh-version-adaptation.md](docs/dsh-version-adaptation.md) 的清单 |
 
-- 本地挂载冒烟：`pnpm build && pnpm pack && pnpm test:mount`。它钉住插件挂载无 pageerror、原生 guide 里宿主终端条目恰好 1 条、browser 条目缺席、文件树能打开 seed 文件并加载 editor chunk、页面内条目替换无 `native register … error`。逐条机制与本地命令见 [docs/development.md](docs/development.md) 的「挂载冒烟」。
+- 本地挂载冒烟依次运行 `pnpm build`、`pnpm pack` 和 `pnpm test:mount`。它在独立测试配置中安装产物，用 Chromium 从工作台打开文件、编辑并保存，同时检查页面错误。见 [挂载冒烟](docs/development.md#挂载冒烟部署层唯一信号)。
 - 环境：`NODE_OPTIONS=--max-old-space-size=4096`；**不要加 `--legacy-peer-deps`**；本机 registry 是 npmmirror，装不到新预发布时加 `--registry https://registry.npmjs.org`。
 - 已知 flake：tests/fs-watch.spec.ts 满载下偶发超时（#868），隔离跑通过即可，不要为它改代码。
 
@@ -66,6 +66,4 @@
 ## 5. 去哪找什么
 
 - 测试契约写在每个 spec 的头注释里；子系统到 spec 的映射与跨平台三规则在 [docs/development.md](docs/development.md)。
-- Issue / PR 分诊：[.agents/skills/issue-triage/SKILL.md](.agents/skills/issue-triage/SKILL.md)（脚本在同目录）。
-- 外部 PR 合入 / 贡献者署名：[.agents/skills/external-pr-integration/SKILL.md](.agents/skills/external-pr-integration/SKILL.md)。
 - 用户可见变更：CHANGELOG.md（中文权威）+ CHANGELOG_EN.md。

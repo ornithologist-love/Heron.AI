@@ -6,11 +6,10 @@
 #      profile（`dsh plugin --profile web add file:<tarball>`，触发
 #      dsh.profile.bundles 协调，与用户安装路径一致）；
 #   2. 启动真实 `dsh web`（keyless，--port 0 取 OS 分配端口）；
-#   3. 运行 tests/e2e 无头渲染 lane（Playwright Chromium）：断言外壳与
-#      插件挂载、无崩溃标记，并驱动内置 tab 深扫。
+#   3. 用 Playwright Chromium 验证当代工作台的挂载、顶栏入口与文件编辑。
 #
 # 用法：
-#   bash scripts/e2e-mount.sh [--grep <playwright-filter>]
+#   bash scripts/e2e-mount.sh [--all | --grep <playwright-filter>]
 #
 # 环境变量（均可省略）：
 #   DSH_CMD        dsh 命令；缺省 PATH 上的 `dsh`，回退 npx 拉官方包
@@ -36,8 +35,12 @@ source "$SCRIPT_DIR/e2e-common.sh"
 DSH_CMD="${DSH_CMD:-dsh}"
 PORT="${PORT:-0}"
 TARBALL="${TARBALL:-}"
-GREP_FILTER=""
-if [ "${1:-}" = "--grep" ]; then GREP_FILTER="${2:?--grep 需要参数}"; fi
+case "${1:-}" in
+  '') TEST_ARGS=(--grep '@mount-smoke') ;;
+  --all) TEST_ARGS=() ;;
+  --grep) TEST_ARGS=(--grep "${2:?--grep 需要参数}") ;;
+  *) die "用法：bash scripts/e2e-mount.sh [--all | --grep <playwright-filter>]" ;;
+esac
 
 e2e_require_cmd node "DSH 运行需要 Node.js >= 20"
 e2e_require_cmd pnpm "dsh plugin 转发给 pnpm"
@@ -45,7 +48,8 @@ e2e_require_cmd pnpm "dsh plugin 转发给 pnpm"
 e2e_resolve_dsh_cmd
 
 e2e_resolve_tarball || die "找不到 tarball（TARBALL 或 \$ROOT/dsh-better-sidebar-*.tgz）——先运行 pnpm build && pnpm pack"
-TARBALL="$(cd "$(dirname "$TARBALL")" && pwd)/$(basename "$TARBALL")"
+# Native pnpm must see a Windows drive path even when Bash presents /tmp.
+TARBALL="$(node -p 'const path = require("node:path"); path.resolve(process.argv[1]).split(path.sep).join("/")' "$TARBALL")"
 say "tarball: $TARBALL"
 
 # scratch home（每次全新，绝不触碰真实 ~/.dsh；DSH_HOME_BASE 语义见
@@ -109,11 +113,11 @@ if [ "$WAIT_RC" -ne 0 ]; then
   tail -40 "$WEB_LOG" >&2 || true
   exit 1
 fi
-say "dsh web 就绪：${URL}（pid ${SERVER_PID}）"
+say "dsh web 就绪（pid ${SERVER_PID}）"
 
 # 步骤 5：运行无头渲染 lane
 say "运行 Playwright 无头渲染 lane..."
 DSH_E2E_URL="$URL" DSH_E2E_WORKSPACE="$WORKSPACE_DIR" \
-  pnpm exec playwright test ${GREP_FILTER:+--grep "$GREP_FILTER"}
+  pnpm exec playwright test --reporter=list --output "$SCRATCH/test-results" "${TEST_ARGS[@]}"
 
 say "通过：插件挂载到真实 DSH 后无头渲染未崩溃"

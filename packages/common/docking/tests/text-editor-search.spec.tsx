@@ -80,22 +80,21 @@ afterEach(() => {
 })
 
 describe('TextEditor find/replace toolbar button', () => {
-  it('opens the find and replace panel without leaving rendered Markdown', () => {
+  it('opens the find and replace panel from rendered Markdown', () => {
     attachLocale(new FakeLocale())
     const mounted = renderRoot(createElement(TextEditor, viewerProps()))
     try {
       expect(searchPanel(mounted.container)).toBeNull()
       expect(activeMode(mounted.container)).toBe('Render')
-      const editor = mounted.container.querySelector('.cm-editor')
-      expect(editor?.querySelector('.cm-line.md-h1')?.textContent).toBe('Title')
+      expect(mounted.container.querySelector('.ksf-crepe-host')).not.toBeNull()
       click(searchButton(mounted.container))
       const panel = searchPanel(mounted.container)
       expect(panel).not.toBeNull()
       // The button reaches the REPLACE half too (an editable view's panel
       // renders the second field; a read-only one would not).
       expect(panel!.querySelector('input[name="replace"]')).not.toBeNull()
-      expect(panel?.closest('.cm-editor')).toBe(editor)
-      expect(activeMode(mounted.container)).toBe('Render')
+      expect(panel?.closest('.cm-editor')).toBe(mounted.container.querySelector('.cm-editor'))
+      expect(activeMode(mounted.container)).toBe('Raw')
     } finally {
       mounted.unmount()
     }

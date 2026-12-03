@@ -1864,42 +1864,6 @@ body[data-dsh-sidebar-dragging] .panel {
   overflow-wrap: anywhere;
 }
 
-/* Inline media (video / audio) preview: the file route already serves the
-   container with its real type and honours Range, so this pane is only the
-   stage + the transport the element brings itself. The stage fill is a token
-   like every other surface — a skin restyles the letterbox with the panel. */
-.mediaPreview {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 12px;
-}
-
-.mediaPreviewVideo {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  object-fit: contain;
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-base);
-}
-
-.mediaPreviewAudio {
-  width: 100%;
-  margin: auto 0;
-}
-
-.mediaPreviewNotice {
-  padding: 16px;
-  text-align: center;
-  font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* Binary / download-only files (legacy OLE .doc/.xls/.ppt, unknown binaries):
    a centered notice plus a download link — the user always gets the file. */
 .editorBinary {
@@ -1916,28 +1880,6 @@ body[data-dsh-sidebar-dragging] .panel {
 .editorBinaryNotice {
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-label-tertiary);
-}
-
-.editorDownloadLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xxs-strong-12);
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    background var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    border-color var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-
-.editorDownloadLink:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-border-l2);
 }
 
 .editorError {
@@ -2033,86 +1975,11 @@ body[data-dsh-sidebar-dragging] .panel {
   overflow-wrap: anywhere;
 }
 
-/* Live sandbox status row (HTML preview / browser tab): GREEN while the
-   sandbox is on (with the one-tap temporary unlock), RED while it is off
-   (global setting or temporary unlock) — the red state is the persistent
-   warning that the page runs on the GUI's own origin. */
-.sandboxStatus {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  font: var(--dsw-font-xxxs-11);
-}
-
-.sandboxStatusOn {
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-1);
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-}
-
-.sandboxStatusOff {
-  color: var(--dsw-alias-state-error-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
-}
-
-.sandboxDot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--dsw-alias-state-success-primary);
-}
-
-.sandboxStatusOff .sandboxDot {
-  background: var(--dsw-alias-state-error-primary);
-}
-
-.sandboxStatusText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sandboxAction {
-  flex: none;
-  padding: 2px 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.sandboxAction:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-/* The HTML preview iframe: fills the editor body. Route-src (never srcdoc)
-   so the frame is cross-origin by construction even if the sandbox
-   attribute is ever dropped; sandboxed by default (see TextEditor). */
-.editorHtml {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  border: none;
-  background: var(--dsw-alias-bg-base);
-}
-
 .editorCm {
   flex: 1;
   min-height: 0;
   overflow: hidden;
   background: transparent;
-}
-
-.editorCmHidden {
-  display: none;
 }
 
 /* CodeMirror fills the pane; the theme supplies its own token palette
@@ -2131,7 +1998,7 @@ body[data-dsh-sidebar-dragging] .panel {
   outline: none;
 }
 
-/* Preview / edit segmented toggle (markdown and other previewable files). */
+/* Rendered / source mode toggle for registered text presentations. */
 .editorModeToggle {
   flex: none;
   display: inline-flex;
@@ -2462,64 +2329,6 @@ body[data-dsh-sidebar-dragging] .panel {
   background: var(--dsw-alias-button-floating-hover);
 }
 
-.editorPdf {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--dsw-alias-bg-base);
-}
-
-.editorPdfToolbar {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-}
-
-.editorPdfStage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-
-.editorPdfFrame {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  border: none;
-  background: var(--dsw-alias-bg-base);
-}
-
-.editorPdfFrameBlocked {
-  pointer-events: none;
-}
-
-.editorPdfDragShield {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-  background: transparent;
-}
-
-.editorPdfDragShieldActive {
-  pointer-events: auto;
-}
-
-/* Tab drag must switch iframe hit-testing before the pointer can enter the
-   Chromium PDF browsing context. The body flag is set synchronously by the
-   drag source, avoiding React render timing entirely. */
-:global(body[data-dsh-tab-dragging]) .editorPdfFrame {
-  pointer-events: none !important;
-}
-
-:global(body[data-dsh-tab-dragging]) .editorPdfDragShield {
-  pointer-events: auto !important;
-}
-
 /* ── Crash containment ─────────────────────────────────────────────────── */
 
 .boundaryError {
@@ -2671,7 +2480,6 @@ body[data-dsh-sidebar-dragging] .panel {
 .explorerRef:focus-visible,
 .terminalRetry:focus-visible,
 .editorModeButton:focus-visible,
-.editorDownloadLink:focus-visible,
 .editorPptxButton:focus-visible,
 .editorDocxZoomRange:focus-visible {
   outline: 2px solid var(--dsw-alias-interactive-bg-hover-accent);
@@ -2770,11 +2578,7 @@ body[data-dsh-sidebar-dragging] .panel {
    outline button pinned at the preview's top-right without consuming layout.
    All visuals ride the alias tokens (skin system follows automatically). */
 
-/* ── Read-only paged preview (files above the editable threshold) ────────
-   The editor answers "too big to edit" with a windowed reader rather than a
-   refusal. Two row shapes share the chrome: the JSONL record list (one
-   expandable record per row) and the log-style line list (monospace, no
-   wrapping, horizontal scroll). Every ink is a theme token. */
+/* Read-only paged text for files above the editable threshold. */
 .largeFile {
   display: flex;
   flex-direction: column;
@@ -2821,82 +2625,6 @@ body[data-dsh-sidebar-dragging] .panel {
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-
-.largeFileRecords {
-  padding: 4px 0;
-}
-
-/* The record list is an <ol> whose `start` attribute is the first record's
-   absolute number: the marker itself is suppressed, since the number column
-   is rendered explicitly and must stay aligned with the summary row. */
-.largeFileList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.largeFileRecord {
-  display: flex;
-  gap: 8px;
-  padding: 2px 8px;
-}
-
-.largeFileRecordExpanded {
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.largeFileRecordInvalid {
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.largeFileRecordNo {
-  flex: none;
-  min-width: 4ch;
-  text-align: right;
-  font: var(--dsw-font-xxxs-11);
-  color: var(--dsw-alias-label-tertiary);
-  user-select: none;
-}
-
-.largeFileRecordBody {
-  flex: 1;
-  min-width: 0;
-}
-
-.largeFileRecordSummary {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  font: var(--ds-font-family-code);
-  font-size: 12px;
-  color: var(--dsw-alias-label-primary);
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.largeFileRecordSummary:disabled {
-  cursor: default;
-}
-
-.largeFileRecordRaw {
-  margin: 2px 0 0;
-  font: var(--ds-font-family-code);
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  overflow-wrap: anywhere;
-}
-
-.largeFileRecordTree {
-  margin-top: 2px;
-  font: var(--ds-font-family-code);
-  font-size: 12px;
 }
 
 .largeFileLines {

@@ -27,14 +27,13 @@ import {
   useEditorGitGutter,
   type GitGutterHost,
 } from './editor-git-gutter.ts'
-import { api, htmlUrl, SidebarApiError } from './api.ts'
+import { api, SidebarApiError } from './api.ts'
 import { languageForPath } from './lang.ts'
 import { cmSurfaceTheme, CmThemeCompartment } from './cm-themes.ts'
 import { cmSearchExtensions, CmSearchPhrases } from './cm-search.ts'
 import { clearDraftBackup, draftBackupBaseMtime, flushDraftBackups, readDraftBackup, registerDraftSource, sameDocument, scheduleDraftBackup } from './editor-draft-backup.ts'
 import { flashQuoteLines, quoteFlashField, quoteFlashHighlight } from './quote-flash.ts'
 import { isDarkScheme, subscribeColorScheme } from './theme.ts'
-import { SandboxStatusBar } from './SandboxStatusBar.tsx'
 import { insertReferenceOrText, type PendingReference } from './conversation-draft.ts'
 import { useSelectionPopup } from './selection-popup.ts'
 import { buildSelectionInsert, type SelectionLines } from './selection-payload.ts'
@@ -43,7 +42,6 @@ import type { FileEditorCodeMirror } from './file-editor-presentation.ts'
 import { useFileMarkdownRendering } from './file-markdown-rendering.tsx'
 import { LargeFileView } from './LargeFileView.tsx'
 import { localeSignature, t } from './locales.ts'
-import { HtmlPreviewFrame } from './HtmlPreviewFrame.tsx'
 import type { EditorToolbarState, FileViewerProps } from './service.ts'
 import css from './sidebar.module.css'
 
@@ -104,7 +102,7 @@ export function editScrollOf(scope: { sessionId: string }, path: string): number
 }
 
 export function TextEditor(props: FileViewerProps) {
-  const { ctx, scope, path, viewerId, content, size, largeFile, line, textEditor } = props
+  const { ctx, scope, path, viewerId, content, largeFile, line, textEditor } = props
   const [mode, setMode] = useState<ViewMode>('preview')
   const [dirty, setDirty] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
@@ -145,15 +143,22 @@ export function TextEditor(props: FileViewerProps) {
   /** The app's resolved color scheme; the editor re-themes in place on flips. */
   const [dark, setDark] = useState(() => isDarkScheme())
   const hasRenderedMode = textEditor !== undefined
+  const hasSurface = textEditor?.surface !== undefined
+  const surfaceActive = hasSurface && mode === 'preview'
+  const surfaceActiveRef = useRef(surfaceActive)
+  surfaceActiveRef.current = surfaceActive
+  const surfaceDraftRef = useRef<string>(content ?? '')
+  const syncingCmRef = useRef(false)
+  const pendingSearchRef = useRef(false)
+  const [surfaceSeed, setSurfaceSeed] = useState<{ doc: string; revision: number }>(() => ({
+    doc: content ?? '',
+    revision: 0,
+  }))
   const renderedView = useRef<Compartment | null>(null)
   const rendering = useFileMarkdownRendering(props, localeSig, hasRenderedMode)
-  const renderedExtensions = useMemo(() => textEditor && rendering
+  const renderedExtensions = useMemo(() => textEditor?.extension && rendering
     ? textEditor.extension(editorCodeMirror, rendering, t) : [], [textEditor, rendering])
   const modeLabels = textEditor?.labels(t)
-  const html = viewerId === 'html'
-  /** Newline-delimited JSON: it has its own preview (one card per record) on
-   *  top of the shared editable CodeMirror surface. */
-  const jsonl = viewerId === 'jsonl'
   /** The file is above the editable threshold: the viewer renders the
    *  read-only paged preview and no editor at all. */
   const readOnly = largeFile !== undefined
@@ -170,7 +175,7 @@ export function TextEditor(props: FileViewerProps) {
     // client-side), so the store answers on both sides alike.
     useCallback(() => props.store.getSnapshot().prefs.editorGitGutter !== false, [props.store]),
   )
-  const gitGutterEnabled = (viewerId === 'code' || viewerId === 'jsonl') && gitGutterPref
+  const gitGutterEnabled = viewerId === 'code' && gitGutterPref
   /** Bumped by every save: the uncommitted diff moved while the file's git
    *  status entry (which only tracks its XY code) did not. */
   const [gitRevision, setGitRevision] = useState(0)
@@ -312,8 +317,11 @@ export function TextEditor(props: FileViewerProps) {
     const gitComp = new CmGitGutterCompartment()
     gitCompRef.current = gitComp
     const restored = restoreDraftBackup()
+    const initialDoc = restored ?? content
+    surfaceDraftRef.current = initialDoc
+    setSurfaceSeed(prev => ({ doc: initialDoc, revision: prev.revision + 1 }))
     const state = EditorState.create({
-      doc: restored ?? content,
+      doc: initialDoc,
       extensions: [
         CodeMirrorView.lineWrapping,
         // The change bar sits BEFORE the line numbers (VS Code's own order):
@@ -321,7 +329,7 @@ export function TextEditor(props: FileViewerProps) {
         // The compartment carries all of it (hover blame included), so the
         // setting can flip it in place below.
         gitComp.of(gitGutterEnabled ? gitHost : null),
-        ...(hasRenderedMode ? [renderMode.of(renderedExtensions)] : [lineNumbers()]),
+        ...(hasRenderedMode && !hasSurface ? [renderMode.of(renderedExtensions)] : [lineNumbers()]),
         history(),
         EditorState.tabSize.of(2),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
@@ -340,7 +348,8 @@ export function TextEditor(props: FileViewerProps) {
         searchPhrases.of(),
         ...(language !== null ? [language] : []),
         CodeMirrorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !syncingCmRef.current) {
+            surfaceDraftRef.current = update.state.doc.toString()
             setDirty(true)
             scheduleDraftBackup(scope.sessionId, path)
           }
@@ -354,50 +363,47 @@ export function TextEditor(props: FileViewerProps) {
           ...defaultKeymap,
           ...historyKeymap,
         ]),
-        // Selection popup (the code and markdown editors): a non-empty
-        // selection anchors the floating "add to conversation" button above
+        // A non-empty selection anchors the floating "add to conversation" button above
         // its head. Scrolling (geometry/viewport change) or losing focus
         // hides it; typing collapses the selection and hides it too.
-        ...(viewerId === 'code' || hasRenderedMode || viewerId === 'jsonl' ? [
-          CodeMirrorView.updateListener.of((update) => {
-            if (update.geometryChanged || update.viewportChanged) {
-              selectionPopup.hide()
-              return
-            }
-            if (!update.view.hasFocus) {
-              selectionPopup.hide()
-              return
-            }
-            if (!(update.selectionSet || update.docChanged || update.focusChanged)) return
-            const sel = update.state.selection.main
-            if (sel.empty) {
-              selectionPopup.hide()
-              return
-            }
-            const text = update.state.sliceDoc(sel.from, sel.to)
-            if (text.trim() === '') {
-              selectionPopup.hide()
-              return
-            }
-            // Page coordinates (the document root may scroll); the popup is
-            // position:fixed, so convert to viewport coordinates.
-            const rect = update.view.coordsAtPos(sel.head)
-            if (rect === null) {
-              selectionPopup.hide()
-              return
-            }
-            const doc = update.state.doc
-            const lines = {
-              start: doc.lineAt(sel.from).number,
-              end: doc.lineAt(sel.to).number,
-            }
-            selectionPopup.show(
-              selectionInsertOf(path, scope.cwd, lines, text),
-              rect.left - window.scrollX + (rect.right - rect.left) / 2,
-              rect.top - window.scrollY,
-            )
-          }),
-        ] : []),
+        CodeMirrorView.updateListener.of((update) => {
+          if (update.geometryChanged || update.viewportChanged) {
+            selectionPopup.hide()
+            return
+          }
+          if (!update.view.hasFocus) {
+            selectionPopup.hide()
+            return
+          }
+          if (!(update.selectionSet || update.docChanged || update.focusChanged)) return
+          const sel = update.state.selection.main
+          if (sel.empty) {
+            selectionPopup.hide()
+            return
+          }
+          const text = update.state.sliceDoc(sel.from, sel.to)
+          if (text.trim() === '') {
+            selectionPopup.hide()
+            return
+          }
+          // Page coordinates (the document root may scroll); the popup is
+          // position:fixed, so convert to viewport coordinates.
+          const rect = update.view.coordsAtPos(sel.head)
+          if (rect === null) {
+            selectionPopup.hide()
+            return
+          }
+          const doc = update.state.doc
+          const lines = {
+            start: doc.lineAt(sel.from).number,
+            end: doc.lineAt(sel.to).number,
+          }
+          selectionPopup.show(
+            selectionInsertOf(path, scope.cwd, lines, text),
+            rect.left - window.scrollX + (rect.right - rect.left) / 2,
+            rect.top - window.scrollY,
+          )
+        }),
       ],
     })
     const view = new CodeMirrorView({ state, parent: host })
@@ -405,7 +411,7 @@ export function TextEditor(props: FileViewerProps) {
     const releaseDraft = registerDraftSource(
       scope.sessionId,
       path,
-      () => viewRef.current?.state.doc.toString() ?? null,
+      () => surfaceActiveRef.current ? surfaceDraftRef.current : (viewRef.current?.state.doc.toString() ?? null),
       () => mtimeRef.current,
     )
     if (restored !== null) {
@@ -470,12 +476,10 @@ export function TextEditor(props: FileViewerProps) {
     else setTimeout(clear, 0)
   }
 
-  // Save-time restore: `saving → saved` and the change-gutter refresh are the
-  // two edges that re-seat the tab body, and the edit surface has no reload to
-  // hide behind (unlike the preview, which reloads deliberately).
+  // A save or change-gutter refresh may re-seat the editor body.
   useLayoutEffect(() => {
-    if (mode === 'edit' || hasRenderedMode) restoreEditScroll()
-  }, [saveState, gitKinds, hasRenderedMode, mode])
+    restoreEditScroll()
+  }, [saveState, gitKinds, mode])
 
   // Native sidebar tabs stay mounted while another tab is active. If a file
   // is opened while that host is hidden, CodeMirror can measure its viewport at
@@ -547,10 +551,8 @@ export function TextEditor(props: FileViewerProps) {
     if (view === null) return
     const key = `${path}#${line}`
     if (landedAtRef.current === key) return
-    // A markdown/html/jsonl file opens in a preview, which has no source lines
-    // to put a cursor on. The reference asked for source, so land in the
-    // editor; the key is NOT recorded yet, so the re-run after the flip jumps.
-    if ((hasRenderedMode || html || jsonl) && mode === 'preview') {
+    // Show the source lines before placing the cursor for a line reference.
+    if (hasRenderedMode && mode === 'preview') {
       setMode('edit')
       return
     }
@@ -594,8 +596,7 @@ export function TextEditor(props: FileViewerProps) {
     })
     // The navigation is SPENT now: tell the host, which owns that memory (a
     // reload remounts this component, and a fresh instance handed the same line
-    // again would re-force a markdown/html file into the editor — the reader
-    // could never click their way back to preview).
+    // again would reopen Markdown in source mode).
     props.onLineConsumed?.()
     // The reveal reads the live view ref rather than owning the view lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -641,9 +642,36 @@ export function TextEditor(props: FileViewerProps) {
     applyGitLineKinds(view, gitKinds)
   }, [gitKinds, gitGutterEnabled, content, path])
 
+  const prevModeRef = useRef<ViewMode>(mode)
   useEffect(() => {
     selectionPopup.hide()
     const view = viewRef.current
+    const prevMode = prevModeRef.current
+    prevModeRef.current = mode
+    if (hasSurface && view) {
+      if (prevMode === 'preview' && mode === 'edit') {
+        const currentDoc = view.state.doc.toString()
+        if (currentDoc !== surfaceDraftRef.current) {
+          syncingCmRef.current = true
+          try {
+            view.dispatch({ changes: { from: 0, to: currentDoc.length, insert: surfaceDraftRef.current } })
+          } finally {
+            syncingCmRef.current = false
+          }
+        }
+        view.requestMeasure()
+        if (pendingSearchRef.current) {
+          pendingSearchRef.current = false
+          view.focus()
+          openSearchPanel(view)
+        }
+      } else if (prevMode === 'edit' && mode === 'preview') {
+        const nextDoc = view.state.doc.toString()
+        surfaceDraftRef.current = nextDoc
+        setSurfaceSeed(prev => ({ doc: nextDoc, revision: prev.revision + 1 }))
+      }
+      return
+    }
     const compartment = renderedView.current
     if (view && compartment) {
       const extensions = mode === 'preview' ? renderedExtensions : [lineNumbers()]
@@ -651,7 +679,14 @@ export function TextEditor(props: FileViewerProps) {
     }
     // The popup reads a live ref and does not need to resubscribe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, renderedExtensions])
+  }, [mode, renderedExtensions, hasSurface])
+
+  const handleSurfaceChange = useCallback((next: string) => {
+    if (next === surfaceDraftRef.current) return
+    surfaceDraftRef.current = next
+    setDirty(true)
+    scheduleDraftBackup(scope.sessionId, path)
+  }, [scope.sessionId, path])
 
   const save = (): void => {
     const view = viewRef.current
@@ -659,7 +694,7 @@ export function TextEditor(props: FileViewerProps) {
     // The bytes this request writes: the same string becomes the baseline text
     // once the host accepts it (the draft may keep changing while in flight).
     const sentDoc = view.state.doc
-    const text = sentDoc.toString()
+    const text = surfaceActiveRef.current ? surfaceDraftRef.current : sentDoc.toString()
     savingRef.current = true
     setSaveState('saving')
     // Optimistic concurrency: the draft was based on the bytes read at
@@ -683,7 +718,9 @@ export function TextEditor(props: FileViewerProps) {
       // CM's `Text` is immutable: an unchanged doc is the same object, so
       // `text` can be reused instead of stringifying the document again.
       const liveDoc = view.state.doc
-      const live = liveDoc === sentDoc ? text : liveDoc.toString()
+      const live = surfaceActiveRef.current
+        ? surfaceDraftRef.current
+        : (liveDoc === sentDoc ? text : liveDoc.toString())
       if (live !== text) {
         setSaveState('idle')
       } else {
@@ -711,16 +748,13 @@ export function TextEditor(props: FileViewerProps) {
     })
   }
 
-  /**
-   * Reveal the find panel. Shared by the viewer's own toolbar button and the
-   * `search` command the host header calls (issue #1214): the panel lives in
-   * the CodeMirror surface, so a preview flips to edit first — the editor
-   * instance is already mounted (hidden) there, which is what makes the panel
-   * reachable in the same click. A later click in edit re-issues the same
-   * `setMode`, which React bails out of.
-   */
+  /** Reveal the find panel from either toolbar. */
   const search = (): void => {
-    if (mode === 'preview' && (html || jsonl)) setMode('edit')
+    if (surfaceActiveRef.current) {
+      pendingSearchRef.current = true
+      setMode('edit')
+      return
+    }
     const view = viewRef.current
     if (view === null) return
     view.focus()
@@ -757,26 +791,8 @@ export function TextEditor(props: FileViewerProps) {
   }
 
   const editable = content !== undefined
-  /**
-   * Whether the preview/edit toggle applies. It needs BOTH surfaces to exist:
-   * a read-only paged preview has no editor to switch to, and the `code`
-   * catch-all has no preview to switch to.
-   */
-  const toggleable = !readOnly && (hasRenderedMode || html || jsonl)
-  /** A non-CodeMirror surface currently owns the pane (HTML render or
-   *  the JSONL record list): the CodeMirror host stays mounted but hidden, so
-   *  unsaved edits survive the round trip. */
-  const showingPreview = !readOnly && mode === 'preview' && (html || jsonl)
+  const toggleable = !readOnly && hasRenderedMode
   const saveLabel = saveState === 'saving' ? t('loading') : saveState === 'saved' ? t('saved') : saveState === 'failed' ? t('saveFailed') : ''
-  // Per-feature sandbox escape hatch: the global side card setting (warned)
-  // plus a per-surface temporary unlock. The unlock state starts at the
-  // "default unsafe" pref so a preview can open straight into the red
-  // unsandboxed state (still restorable from the status row). With the
-  // sandbox OFF the preview iframe drops its sandbox attribute entirely —
-  // the previewed page then runs on the GUI's own origin with full session
-  // access.
-  const [localUnlock, setLocalUnlock] = useState(() => props.store?.getPrefs().htmlViewerDefaultUnsafe === true)
-  const htmlNoSandbox = props.store?.getPrefs().htmlViewerNoSandbox === true || localUnlock
 
   // Host-toolbar mode (the merged editor header renders the controls): skip
   // the own toolbar row, report the state after every relevant render (the
@@ -801,9 +817,7 @@ export function TextEditor(props: FileViewerProps) {
   })
   useEffect(() => {
     if (!hostToolbar) return
-    // `save` reads live refs only, `setMode` is the stable state setter, and
-    // `search` re-issuing its preview→edit hop is a no-op once in edit —
-    // registering this render's closures is safe for the mount's lifetime.
+    // The commands use live refs and the stable state setter.
     props.onToolbarControls?.({ setMode, save, search })
     return () => { props.onToolbarControls?.(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -888,42 +902,25 @@ export function TextEditor(props: FileViewerProps) {
               </button>
             </div>
           )}
-          <div
-            className={clsx(css.editorCm, showingPreview && css.editorCmHidden)}
-            ref={hostRef}
-          />
-        </>
-      )}
-      {jsonl && mode === 'preview' && (
-        <LargeFileView
-          scope={scope}
-          path={path}
-          size={size ?? content?.length ?? 0}
-          visible={props.visible !== false}
-          revision={props.mtimeMs ?? 0}
-        />
-      )}
-      {html && mode === 'preview' && (
-        <>
-          <SandboxStatusBar
-            sandboxed={!htmlNoSandbox}
-            local={localUnlock}
-            dangerCopy={t('htmlNoSandboxWarning')}
-            onUnlock={() => { setLocalUnlock(true) }}
-            onRestore={() => { setLocalUnlock(false) }}
-          />
-          {/* Route-src on a normal web page; in the desktop shell with the
-              sandbox ON the frame is a self-contained sandboxed blob (the
-              shell rejects an opaque subframe's dsh-app requests — see
-              HtmlPreviewFrame / html-preview-inline.ts). Never srcdoc: an
-              unsandboxed srcdoc frame inherits the parent origin. The preview
-              shows the SAVED file; the draft is only visible in edit mode. */}
-          <HtmlPreviewFrame
-            className={css.editorHtml}
-            src={htmlUrl(scope, path)}
-            title={path}
-            sandboxed={!htmlNoSandbox}
-          />
+          <div className={css.editorCm} ref={hostRef} style={surfaceActive ? { display: 'none' } : undefined} />
+          {surfaceActive && rendering !== undefined && textEditor?.surface !== undefined && (
+            <div
+              key={`${path}:${surfaceSeed.revision}`}
+              className={css.editorCm}
+              style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+            >
+              {textEditor.surface({
+                value: surfaceSeed.doc,
+                dark,
+                visible: props.visible !== false,
+                copyLabel: t('copy'),
+                rendering,
+                onChange: handleSurfaceChange,
+                onSave: save,
+                onFind: search,
+              })}
+            </div>
+          )}
         </>
       )}
       {selectionPopup.popup !== null && createPortal(

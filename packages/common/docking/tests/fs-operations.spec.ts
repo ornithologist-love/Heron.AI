@@ -3,23 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { renameWorkspaceEntry, removeWorkspaceEntry, mkdirWorkspaceEntry, writeWorkspaceUpload } from '../src/fs-operations.ts'
-import { removeTree } from './temp-tree.ts'
+import { directoryLinkType, removeTree, supportsFileSymlinks } from './temp-tree.ts'
 
 /** The test workspace root (each suite gets its own temp tree). */
 const root = mkdtempSync(join(tmpdir(), 'dsh-sidebar-upload-'))
-
-/** Symlink creation needs privileges on Windows; the link cases skip there. */
-const canSymlink = (() => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-sidebar-upload-probe-'))
-  try {
-    symlinkSync(dir, join(dir, 'probe-link'))
-    return true
-  } catch {
-    return false
-  } finally {
-    removeTree(dir)
-  }
-})()
 
 afterAll(() => {
   removeTree(root)
@@ -174,11 +161,10 @@ describe('writeWorkspaceUpload', () => {
   })
 
   it('follows an upload directory symlink outside the workspace (no realpath guard)', async () => {
-    if (!canSymlink) return
     const outside = mkdtempSync(join(tmpdir(), 'dsh-sidebar-upload-symlink-outside-'))
     const link = join(root, 'upload-link')
     try {
-      symlinkSync(outside, link)
+      symlinkSync(outside, link, directoryLinkType)
       const viaLink = await writeWorkspaceUpload({
         cwd: root, dir: link, relativePath: 'a.txt', chunks: chunksOf('a'),
       })
@@ -306,9 +292,9 @@ describe('renameWorkspaceEntry', () => {
       .rejects.toMatchObject({ code: 'fs-error' })
   })
 
-  it('renames a symlink ROW, not its target', async () => {
+  it.runIf(supportsFileSymlinks())('renames a symlink ROW, not its target', async () => {
     writeFileSync(join(root, 'target.txt'), 't')
-    symlinkSync(join(root, 'target.txt'), join(root, 'alias.txt'))
+    symlinkSync(join(root, 'target.txt'), join(root, 'alias.txt'), 'file')
     await renameWorkspaceEntry({ cwd: root, path: join(root, 'alias.txt'), name: 'alias2.txt' })
     expect(existsSync(join(root, 'alias.txt'))).toBe(false)
     expect(existsSync(join(root, 'alias2.txt'))).toBe(true)
@@ -333,7 +319,7 @@ describe('removeWorkspaceEntry', () => {
   it('unlinks a symlink row without touching (or recursing into) its target', async () => {
     mkdirSync(join(root, 'realdir'), { recursive: true })
     writeFileSync(join(root, 'realdir/keep.txt'), 'x')
-    symlinkSync(join(root, 'realdir'), join(root, 'linkdir'))
+    symlinkSync(join(root, 'realdir'), join(root, 'linkdir'), directoryLinkType)
     await removeWorkspaceEntry({ cwd: root, path: join(root, 'linkdir') })
     expect(existsSync(join(root, 'linkdir'))).toBe(false)
     expect(readFileSync(join(root, 'realdir/keep.txt'), 'utf8')).toBe('x')
@@ -346,12 +332,12 @@ describe('removeWorkspaceEntry', () => {
       .rejects.toMatchObject({ code: 'fs-error' })
   })
 
-  it.runIf(canSymlink)('unlinks a symlink aimed AT the root, leaving the project intact', async () => {
+  it('unlinks a symlink aimed AT the root, leaving the project intact', async () => {
     // The guard compares the ENTRY's own identity (the same `lstat` the
     // removal below uses), never what the link resolves to: the link goes and
     // the project behind it stays — the behaviour the string compare had.
     const { ws, inner } = makeProject()
-    symlinkSync(inner, join(ws, 'link-to-proj'))
+    symlinkSync(inner, join(ws, 'link-to-proj'), directoryLinkType)
     try {
       await removeWorkspaceEntry({ cwd: inner, path: join(ws, 'link-to-proj') })
       expect(existsSync(join(ws, 'link-to-proj'))).toBe(false)

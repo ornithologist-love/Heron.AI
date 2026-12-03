@@ -712,6 +712,34 @@ describe('targeted openTab (v0.12.0)', () => {
 })
 
 describe('openFile (v0.12.0)', () => {
+  // Anchor: Docs/architecture/ARCHITECTURE.md, 公共工作台
+  it('leaves the layout untouched for 100 missing files and opens an existing file in the original session', async () => {
+    const store = createSidebarStore()
+    const service = createBetterSidebarService(store, undefined, async (_scope, path) => path === 'present.txt' ? '/mock/repo/present.txt' : undefined)
+    service.registerTab({ id: 'editor', title: 'Editor', component: () => null })
+    store.setSession('test-origin')
+    service.openTab({ type: 'editor' })
+    const initial = store.getSnapshot().state
+    const scope = { sessionId: 'test-origin' }
+    const missing = Array.from({ length: 100 }, (_, index) => {
+      const path = `absent-${index}.txt`
+      if (index % 2 === 0) {
+        service.openTab({ type: 'editor', path, id: `editor:${path}` })
+        return
+      }
+      return service.openFile(scope, path)
+    })
+    expect(await Promise.all(missing)).toEqual(Array(100).fill(undefined))
+    expect(store.getSnapshot().state).toBe(initial)
+
+    const opened = service.openFile({ ...scope, repoRoot: '/mock/repo' }, 'present.txt')
+    expect(store.getSnapshot().state).toBe(initial)
+    store.setSession('test-other')
+    expect(await opened).toMatchObject({ tab: { path: '/mock/repo/present.txt' }, created: true })
+    expect(service.hasTab?.('editor:/mock/repo/present.txt', 'test-origin')).toBe(true)
+    expect(service.hasTab?.('editor:/mock/repo/present.txt', 'test-other')).toBe(false)
+  })
+
   it('opens the file in the editor tab of the scope session with a basename title', () => {
     const store = createSidebarStore()
     const service = createBetterSidebarService(store)

@@ -9,7 +9,7 @@ import { resolveAddressPath } from '../address-base.ts'
 import { firstPane } from '../dock/dock-tree.ts'
 import { NATIVE_TAB_TYPE } from '../dock/layout-persistence.ts'
 import { FILE_ADDRESS_PREFIX, parseFileAddress } from '../resource-address.ts'
-import type { BetterSidebarService } from '../service.ts'
+import type { BetterSidebarService, FileOpenResult } from '../service.ts'
 import {
   activeSide, allStateLeaves, closeTab, containerOfPane, DEFAULT_PANEL_SIDE, dockFloat, floatTab,
   openDockTab, openTabInPanel, splitPane, stateLeafWithTab, togglePanel,
@@ -76,6 +76,7 @@ export class SidebarRight implements ISidebarRight {
   private readonly sessions = new Map<SessionId, Surface>()
   private readonly closeHandlers = new Map<string, SidebarRightCloseHandler>()
   private readonly closing = new Set<TabId>()
+  private disposed = false
 
   readonly mounted: ObservableSnapshot<SessionId | undefined> = this.mountedState
   readonly openTabs: ObservableSnapshot<readonly SidebarRightOpenTab[]> = this.inventory
@@ -140,25 +141,23 @@ export class SidebarRight implements ISidebarRight {
       if (file === undefined || file.path === '') return
       if (file.scope === 'session') sessionId = file.sessionId as SessionId
       const path = resolveAddressPath(this.fileBase(sessionId), file.path)
-      const findEditor = () => {
-        const layout = this.layout(sessionId)
-        return layout && allStateLeaves(layout).flatMap(leaf => leaf.tabs)
-          .find(tab => tab.type === 'editor' && tab.path === path)
-      }
-      const alreadyOpen = findEditor() !== undefined
       const line = options.params && 'line' in options.params ? options.params.line : undefined
       const replaced = options.destination === undefined && options.replaceTab !== undefined
         ? this.sessions.get(sessionId)?.tabs.get(options.replaceTab) : undefined
-      this.files.openFile({ sessionId }, path, undefined, {
+      const open = this.files.openFile({ sessionId }, path, undefined, {
         line: typeof line === 'number' ? line : undefined,
         paneId: this.location(sessionId, replaced)?.leaf.id ?? options.paneId,
         destination: options.destination,
         preferNewPane: replaced === undefined && options.preferNewPane,
       })
-      const editor = findEditor()
-      if (editor === undefined) return
-      this.recordFile(sessionId, { kind: 'editor', contentId: address, title: editor.title }, options.params, editor.id)
-      if (!alreadyOpen && replaced !== undefined && dockId(replaced) !== editor.id) this.closeIn(sessionId, replaced.tab.id)
+      const record = (result: FileOpenResult | undefined): void => {
+        if (result === undefined || this.disposed || !this.store.tabOpen(sessionId, result.tab.id)) return
+        const editor = result.tab
+        this.recordFile(sessionId, { kind: 'editor', contentId: address, title: editor.title }, options.params, editor.id)
+        if (result.created && replaced !== undefined && dockId(replaced) !== editor.id) this.closeIn(sessionId, replaced.tab.id)
+      }
+      if (open !== undefined && 'then' in open) void open.then(record)
+      else record(open)
       return
     }
     const definition = options.kind === undefined ? this.types.candidates(address)[0] : this.types.get(options.kind)
@@ -360,6 +359,7 @@ export class SidebarRight implements ISidebarRight {
   }
 
   dispose(): void {
+    this.disposed = true
     const sessions = [...this.sessions.values()]
     this.sessions.clear()
     this.closeHandlers.clear()

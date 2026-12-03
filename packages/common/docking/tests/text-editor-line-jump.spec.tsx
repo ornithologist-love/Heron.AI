@@ -113,13 +113,12 @@ const render = (overrides: Partial<FileViewerProps> = {}): HTMLDivElement => {
     const el = render({ viewerId: 'markdown', path: '/workspace/readme.md', content: MARKDOWN_CONTENT, line: 2 })
     expect(anchors).toContain(4)
     expect(el.querySelector('.cm-content')?.textContent).toContain('# Heading')
-    expect(el.querySelector('.cm-line.md-h1')).toBeNull()
+    expect(el.querySelector('.ksf-crepe-host')).toBeNull()
   })
 
   it('renders an ordinary Markdown open in the editable surface', () => {
     const el = render({ viewerId: 'markdown', path: '/workspace/readme.md', content: MARKDOWN_CONTENT })
-    expect(el.querySelector('.cm-content[contenteditable="true"]')).not.toBeNull()
-    expect(el.querySelector('.cm-line.md-h1')?.textContent).toBe('Heading')
+    expect(el.querySelector('.ksf-crepe-host')).not.toBeNull()
   })
 
   it('lands once, not on every re-delivery of the same navigation', () => {

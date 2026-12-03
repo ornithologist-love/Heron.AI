@@ -59,7 +59,7 @@ export interface SidebarHttpRequest {
  *  ServerResponse: the status/header/body writes the routes use).
  *
  *  `write` / `headersSent` / `destroy` exist for the raw byte routes
- *  (`/sidebar/file`, `/sidebar/html`, `/sidebar/archive`), which stream a file
+ *  (`/sidebar/file`, `/sidebar/archive`), which stream a file
  *  instead of buffering it. They stay plain structural members on purpose —
  *  see the module header on why node types cannot appear here. */
 export interface SidebarHttpResponse {

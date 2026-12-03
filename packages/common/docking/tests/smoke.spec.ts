@@ -12,9 +12,8 @@ import { SettingsConflictError, type SettingsNamespace } from '@deepseek-ai/dsh-
 import { WebSocket } from 'ws'
 import { apply, FS_TREES_MAX_PATHS, mediaTypeForPath } from '../src/index.ts'
 import { SIDEBAR_PREFS_DEFAULTS } from '../src/prefs-shared.ts'
-import { encodeHtmlUrl } from '../src/html-route.ts'
 import { encodeText } from '../src/text-encoding.ts'
-import { downloadUrl, htmlUrl } from '../src/client/api.ts'
+import { downloadUrl } from '../src/client/api.ts'
 import * as git from '../src/git.ts'
 import { listDirectory } from '../src/fs-tree.ts'
 import type { SidebarWebRoute, SidebarWebUpgradeRoute } from '../src/context-types.ts'
@@ -139,7 +138,6 @@ describe('host plugin smoke', () => {
       '/sidebar/bundle',
       '/sidebar/archive',
       '/sidebar/file',
-      '/sidebar/html',
     ])
     expect(upgrades.map(route => route.path)).toEqual([
       '/sidebar/ws/agent-opens',
@@ -203,59 +201,6 @@ describe('host plugin smoke', () => {
     } finally {
       client.terminate()
       await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
-    }
-  })
-
-  it('serves HTML previews as UTF-8 without changing the file bytes', async () => {    const directory = mkdtempSync(join(tmpdir(), 'dsh-sidebar-html-utf8-'))
-    const path = join(directory, 'fragment.html')
-    const source = Buffer.from('<div>排序算法可视化</div>', 'utf8')
-    writeFileSync(path, source)
-    const routes: SidebarWebRoute[] = []
-    const effects: Array<() => void | (() => void)> = []
-    const ctx: FakeContext = {
-      connection: { requestRejection: () => undefined },
-      webServer: {
-        register: (route) => { routes.push(route); return () => {} },
-        registerUpgrade: () => () => {},
-      },
-      sessions: { get: () => ({ header: { cwd: directory } }) },
-      tools: { register: () => () => {} },
-      effect: (fn) => {
-        const cleanup = fn()
-        if (typeof cleanup === 'function') effects.push(cleanup)
-      },
-      provide: () => {},
-      inject: () => () => {},
-      on: () => () => {},
-      get: () => undefined,
-    }
-    try {
-      apply(ctx as never)
-      const route = routes.find(candidate => candidate.path === '/sidebar/html')!
-      // Over a real socket: the route STREAMS its bytes now
-      // (`createReadStream` → `pipeline` into the response), which a
-      // plain-object response stub cannot accept as a Writable.
-      const { createServer } = await import('node:http')
-      const server = createServer((req, res) => { void route.handler(req as never, res as never) })
-      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-      const address = server.address()
-      if (address === null || typeof address === 'string') throw new Error('test setup: no server port')
-      let response: Response
-      try {
-        response = await fetch(`http://127.0.0.1:${address.port}${encodeHtmlUrl('s-html', path)}`)
-      } finally {
-        await new Promise<void>(resolve => {
-          server.close(() => resolve())
-          server.closeAllConnections()
-        })
-      }
-
-      expect(response.status).toBe(200)
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(source)
-      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
-    } finally {
-      for (const cleanup of effects) cleanup()
-      removeTree(directory)
     }
   })
 
@@ -1052,17 +997,40 @@ describe('session cwd resolution over the API route', () => {
     }
   })
 
-  it('fs.read resolves paths from an explicitly selected repository', async () => {
-    const route = mount({
-      sessions: {
-        get: () => ({ header: { cwd: join(process.cwd(), 'src') } }),
-      },
-    })
-    const result = await invoke(route, 'fs.read', { sessionId: 's-sub', repoRoot: process.cwd(), path: 'src/git.ts' })
-    expect(result.ok).toBe(true)
-    const value = result as unknown as { ok: boolean; value?: { kind: string; content: string } }
-    expect(value.value?.kind).toBe('text')
-    expect(value.value?.content).toContain('runGit')
+  // Anchor: Docs/architecture/ARCHITECTURE.md, 公共工作台
+  it('fs.stat follows the session path and separates missing entries from errors', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-sidebar-stat-'))
+    try {
+      writeFileSync(join(cwd, 'note.txt'), 'example')
+      mkdirSync(join(cwd, 'folder'))
+      const route = mount({ sessions: { get: () => ({ header: { cwd } }) } })
+      const scope = { sessionId: 'mock-stat', cwd: join(cwd, 'folder') }
+      const probe = (path: string) => invoke(route, 'fs.stat', { ...scope, path })
+      for (const [path, kind] of [
+        ['note.txt', 'file'], ['folder', 'directory'], ['absent.txt', 'missing'], ['note.txt/child', 'missing'],
+      ] as const) {
+        expect(await probe(path)).toMatchObject({ ok: true, status: 200, value: { kind } })
+      }
+      expect(await probe('bad\0path')).toMatchObject({ ok: false, error: { code: 'fs-error' } })
+      if (canCreateSymlink) {
+        symlinkSync(join(cwd, 'note.txt'), join(cwd, 'note-link'), 'file')
+        expect(await probe('note-link')).toMatchObject({ ok: true, value: { kind: 'file' } })
+      }
+    } finally {
+      removeTree(cwd)
+    }
+  })
+
+  it('fs.stat and fs.read resolve paths from the same explicitly selected repository', async () => {
+    const root = realpathSync.native(makeNestedScratchRepo())
+    try {
+      const route = mount({ sessions: { get: () => ({ header: { cwd: join(root, 'pkg') } }) } })
+      const payload = { sessionId: 'mock-repo', repoRoot: root, path: 'README.md' }
+      expect(await invoke(route, 'fs.stat', payload)).toMatchObject({ ok: true, value: { kind: 'file', path: join(root, 'README.md') } })
+      expect(await invoke(route, 'fs.read', payload)).toMatchObject({ ok: true, value: { kind: 'text', content: 'root-DIRTY\n' } })
+    } finally {
+      removeTree(root)
+    }
   })
 
   it('reads an explicitly addressed file outside a nested session workspace', async () => {
@@ -1133,44 +1101,35 @@ describe('session cwd resolution over the API route', () => {
     }
   })
 
-  it('serves relative previews and assets without rewriting external absolute paths', async () => {
+  it('serves relative downloads without rewriting external absolute paths', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-sidebar-preview-paths-'))
     const workspace = join(root, 'workspace')
     const outside = join(root, 'outside')
     mkdirSync(join(workspace, 'pages'), { recursive: true })
     mkdirSync(outside)
-    writeFileSync(join(workspace, 'pages', 'report.html'), '<link rel="stylesheet" href="./style.css"><p>workspace</p>')
-    writeFileSync(join(workspace, 'pages', 'style.css'), 'body { color: red; }')
-    const external = join(outside, 'report.html')
-    writeFileSync(external, '<p>external</p>')
+    writeFileSync(join(workspace, 'pages', 'report.txt'), 'workspace')
+    const external = join(outside, 'report.txt')
+    writeFileSync(external, 'external')
     // A shadow at the old fallback destination must never win.
     const shadow = join(workspace, external.replace(/^[\\/]+/, ''))
     if (process.platform !== 'win32') {
       mkdirSync(dirname(shadow), { recursive: true })
-      writeFileSync(shadow, '<p>wrong shadow</p>')
+      writeFileSync(shadow, 'wrong shadow')
     }
     try {
       const routes = mountAll({ sessions: { get: () => ({ header: { cwd: workspace } }) } })
-      const html = routes.find(route => route.path === '/sidebar/html')!
       const file = routes.find(route => route.path === '/sidebar/file')!
       const scope = { sessionId: 'preview', cwd: workspace }
-      const page = htmlUrl(scope, 'pages/report.html')
-      expect(await invokeGet(html, page)).toMatchObject({ status: 200, body: expect.stringContaining('workspace') })
-      const asset = new URL('./style.css', new URL(page, 'http://localhost')).pathname
-      expect(await invokeGet(html, asset)).toMatchObject({ status: 200, body: 'body { color: red; }' })
       // Missing cwd exercises the server's relative-only fallback.
-      expect(await invokeGet(file, downloadUrl({ sessionId: scope.sessionId }, 'pages/report.html')))
-        .toMatchObject({ status: 200, body: expect.stringContaining('workspace') })
-      expect(await invokeGet(html, htmlUrl(scope, external)))
-        .toMatchObject({ status: 200, body: '<p>external</p>' })
+      expect(await invokeGet(file, downloadUrl({ sessionId: scope.sessionId }, 'pages/report.txt')))
+        .toMatchObject({ status: 200, body: 'workspace' })
       expect(await invokeGet(file, downloadUrl(scope, external)))
-        .toMatchObject({ status: 200, body: '<p>external</p>' })
+        .toMatchObject({ status: 200, body: 'external' })
       rmSync(external)
       // A path that cannot be opened is the route's own 4xx now, not a bare
       // stat() rejection escaping as an internal 500: the stream helper opens
       // the file BEFORE committing the response precisely so this stays a
       // usable error envelope.
-      expect((await invokeGet(html, htmlUrl(scope, external))).status).toBe(400)
       expect((await invokeGet(file, downloadUrl(scope, external))).status).toBe(400)
     } finally {
       removeTree(root)
@@ -1302,7 +1261,7 @@ describe('session cwd resolution over the API route', () => {
     }
   })
 
-  it('serves media and HTML through a workspace symlink (fence removed)', async () => {
+  it('serves media through a workspace symlink', async () => {
     if (!canCreateSymlink) return
     const root = mkdtempSync(join(tmpdir(), 'dsh-sidebar-route-symlink-security-'))
     const workspace = join(root, 'workspace')
@@ -1310,24 +1269,15 @@ describe('session cwd resolution over the API route', () => {
     mkdirSync(workspace)
     mkdirSync(outside)
     const mediaPath = join(outside, 'pic.png')
-    const htmlPath = join(outside, 'page.html')
     // A real 1x1 PNG: the media route sniffs the magic bytes, a text file
     // would be refused as "not a file or too large" for the wrong reason.
     writeFileSync(mediaPath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'))
-    writeFileSync(htmlPath, '<p>outside</p>')
     try {
       symlinkSync(outside, join(workspace, 'link'))
       const routes = mountAll({ sessions: { get: () => ({ header: { cwd: workspace } }) } })
       const media = routes.find(route => route.path === '/sidebar/file')!
-      const html = routes.find(route => route.path === '/sidebar/html')!
       const mediaResult = await invokeGet(media, `/sidebar/file?sessionId=security&path=${encodeURIComponent(join(workspace, 'link', 'pic.png'))}`)
-      // Use the production encoder so the URL is well-formed on every
-      // platform (a Windows drive path needs the leading slash separator
-      // that a naive join-without-separator drops).
-      const htmlResult = await invokeGet(html, encodeHtmlUrl('security', join(workspace, 'link', 'page.html')))
       expect(mediaResult).toMatchObject({ status: 200 })
-      expect(htmlResult).toMatchObject({ status: 200 })
-      expect(htmlResult.body).toContain('outside')
     } finally {
       removeTree(root)
     }
@@ -1335,9 +1285,8 @@ describe('session cwd resolution over the API route', () => {
 
   it('serves an SVG with a sandboxing CSP so a direct navigation cannot run its script', async () => {
     // An SVG is a scriptable document. Served bare on the GUI origin, opening
-    // this URL directly runs its <script> with same-origin access to
-    // /sidebar/api/*. The html route already sandboxes; the media route must
-    // match. <img> embedding is unaffected (CSP applies to documents).
+    // this URL directly would run its <script> with same-origin access to
+    // /sidebar/api/*. <img> embedding is unaffected by document CSP.
     const root = mkdtempSync(join(tmpdir(), 'dsh-sidebar-svg-security-'))
     const workspace = join(root, 'workspace')
     mkdirSync(workspace)
@@ -1839,16 +1788,14 @@ describe('side card settings routes', () => {
       agentOpenTools: false,
       editorExplorer: false,
       customCss: '',
-      htmlViewerNoSandbox: false,
-      htmlViewerDefaultUnsafe: false,
       // The enable-switch maps default to {} (everything on).
       tabsEnabled: {},
       viewersEnabled: {},
       // The plugin-owned settings map defaults to {} too.
       pluginSettings: {},
     })
-    // The retired title-bar keys are no longer part of the form at all.
-    for (const retired of ['titleBarScheme', 'titleBarPresetId', 'titleBarCompat', 'titleBarStripPx']) {
+    for (const retired of ['titleBarScheme', 'titleBarPresetId', 'titleBarCompat', 'titleBarStripPx',
+      'htmlViewerNoSandbox', 'htmlViewerDefaultUnsafe']) {
       expect(view.value).not.toHaveProperty(retired)
     }
 
