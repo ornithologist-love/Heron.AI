@@ -2507,15 +2507,110 @@ body[data-dsh-sidebar-dragging] .panel {
 /* ── Narrow (mobile) viewport ──────────────────────────────────────────── */
 
 /* Pairs with NARROW_MAX_WIDTH = 768 in src/client/breakpoints.ts: widths
-   strictly below 768px (i.e. max-width: 767px) get the phone-width tab
-   rhythm; the bottom workbench keeps its own geometry (it spans the center
-   column at every width). */
+   strictly below 768px (i.e. max-width: 767px) render docked panels as
+   full-screen overlay drawers instead of squeezing the conversation column
+   (a 390px phone minus the 320px desktop reserve would leave a 70px sliver). */
+:global([data-dsh-panel-host][data-dsh-narrow="true"]) .panel {
+  inset: 0;
+  width: 100% !important;
+  height: auto !important;
+  border: none;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+:global([data-dsh-panel-host][data-dsh-narrow="true"]) .panelResize {
+  display: none;
+}
+
+:global([data-dsh-panel-host][data-dsh-narrow="true"]) .panelClose {
+  width: 32px;
+  height: 32px;
+}
+
 @media (max-width: 767px) {
+  /* Full-screen drawer rules also kick in via media query on first paint
+     before any JS measurement settles. */
+  .panel {
+    inset: 0;
+    width: 100% !important;
+    height: auto !important;
+    border: none;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .panelResize {
+    display: none;
+  }
+
+  .panelClose {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Desktop multi-pane layout presets do not apply to mobile full-screen
+     drawers and crowd the narrow conversation header. */
+  .layoutMenuAnchor {
+    display: none;
+  }
+
+  .layoutSavePopover {
+    max-width: calc(100vw - 24px);
+  }
+
   /* Narrower tabs: a phone-width drawer fits more open tabs before the
      strip scrolls. */
   .tab {
-    min-width: 48px;
-    max-width: 128px;
+    min-width: 56px;
+    max-width: 140px;
+  }
+
+  /* File editor header wraps cleanly onto two rows instead of clipping
+     horizontally on 390px viewports. */
+  .editorHeader {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .editorPathInput {
+    flex: 1 1 100%;
+    order: -1;
+    height: 32px;
+  }
+
+  /* Docked file tree overlays the editor body instead of crushing the editor
+     into a 150px column. */
+  .editorBody {
+    position: relative;
+  }
+
+  .editorTreeDock {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    z-index: 10;
+    border-left: none;
+    background: var(--dsw-alias-bg-layer-1);
+  }
+
+  .editorTreeResize {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .editorPathInput,
+  .layoutSaveInput {
+    font-size: 16px;
+  }
+}
+
+@media (hover: none) {
+  .tabClose,
+  .panelClose {
+    opacity: 1;
   }
 }
 

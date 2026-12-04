@@ -39,6 +39,14 @@ export const CORNER_AXIS: PanelAxis = 'x'
 /** One edge of the center column's box (all four exist even though only right and bottom dock). */
 export type ColumnEdge = 'left' | 'right' | 'top' | 'bottom'
 
+/** All four column edges, iterated when clearing desktop offsets for narrow drawers. */
+export const COLUMN_EDGES: readonly ColumnEdge[] = ['left', 'right', 'top', 'bottom']
+
+/** Narrow-viewport overlay drawer offsets (only lifts above software keyboard). */
+export function narrowPanelPlacement(keyboardInset: number): Partial<Record<ColumnEdge, number>> {
+  return keyboardInset > 0 ? { bottom: keyboardInset } : {}
+}
+
 export interface ColumnGeometry {
   /** Viewport edge → the column's border box edge, px. */
   box: Record<ColumnEdge, number>

@@ -29,8 +29,8 @@ import { Panel } from './dock/Panel.tsx'
 import { NativeTabSession, NativeTabSlotHost, type NativeTabServices } from './compat/NativeTabSlotHost.tsx'
 import { NATIVE_TAB_TYPE } from './dock/layout-persistence.ts'
 import { TabLifecycleHost } from './dock/TabLifecycleHost.tsx'
-import { useViewportSize } from './breakpoints.ts'
-import { CORNER_AXIS, panelPlacement, panelPushSize, panelPushSizes, type ColumnGeometry } from './layout-push.ts'
+import { isNarrowWidth, useViewportSize } from './breakpoints.ts'
+import { COLUMN_EDGES, CORNER_AXIS, UNMEASURED_COLUMN, narrowPanelPlacement, panelPlacement, panelPushSize, panelPushSizes, type ColumnGeometry } from './layout-push.ts'
 import { TabContent, buildNewTabOptions } from './sidebar/TabContent.tsx'
 import { flushDraftBackups } from './editor-draft-backup.ts'
 import { confirmDiscardDraft, dirtyCount, editorDirtyRevision, subscribeEditorDirty } from './editor-dirty.ts'
@@ -49,6 +49,14 @@ const swallowOsFileDrag = (event: ReactDragEvent): void => {
   event.preventDefault()
   event.stopPropagation()
 }
+
+// Edges the shell may write, derived from the shared placement module so no
+// side name is hardcoded here (see tests/sidebar-layout-push.spec.ts).
+const PANEL_PLACEMENT_EDGES: string[] = Object.keys(
+  Object.assign({}, ...PANEL_SIDES.map(side => panelPlacement(side, UNMEASURED_COLUMN, 0))),
+)
+// The one edge that rides the software keyboard, from META rather than a literal.
+const KEYBOARD_EDGE: string | undefined = PANEL_SIDES.find(side => PANEL_SIDE_META[side].followsKeyboard)
 
 const osFileDragShield = {
   onDragEnter: swallowOsFileDrag,
@@ -105,6 +113,9 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   }, [ctx])
 
   const viewport = useViewportSize()
+  const narrow = isNarrowWidth(viewport.width)
+  const narrowRef = useRef(narrow)
+  narrowRef.current = narrow
 
   const [keyboardInset, setKeyboardInset] = useState(0)
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null)
@@ -197,14 +208,17 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     () => fitPanelSizes(state?.panels ?? bySide(() => ({ open: false, size: 0 })), viewportBox),
     [state?.panels, viewportBox],
   )
-  /** Every side's live layout push (a closed panel pushes 0). */
+  /** Every side's live layout push (a closed panel pushes 0; narrow/mobile
+   *  viewports render panels as full-screen overlay drawers and never push
+   *  the conversation column). */
   const pushes = useMemo(() => {
+    if (narrow) return bySide(() => 0)
     const base = panelPushSizes(state?.panels ?? bySide(() => ({ open: false, size: 0 })), viewportBox)
     return bySide((side) => {
       const push = base[side]
       return push > 0 && PANEL_SIDE_META[side].followsKeyboard ? push + keyboardInset : push
     })
-  }, [state?.panels, viewportBox, keyboardInset])
+  }, [narrow, state?.panels, viewportBox, keyboardInset])
   const anyPanelOpen = PANEL_SIDES.some(side => state?.panels[side].open === true)
   const anySurfaceOpen = anyPanelOpen || (state?.floats.length ?? 0) > 0
 
@@ -231,6 +245,18 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
   keyboardInsetRef.current = keyboardInset
   const placePanels = useCallback((geometry: ColumnGeometry): void => {
     for (const side of PANEL_SIDES) {
+      if (narrowRef.current) {
+        const narrowOffsets = narrowPanelPlacement(keyboardInsetRef.current)
+        for (const element of [panelEls.current[side], edgeEls.current[side]]) {
+          if (element === null) continue
+          for (const edge of COLUMN_EDGES) {
+            const value = narrowOffsets[edge]
+            if (value !== undefined) element.style.setProperty(edge, `${value}px`)
+            else element.style.removeProperty(edge)
+          }
+        }
+        continue
+      }
       const placement = panelPlacement(side, geometry, keyboardInsetRef.current)
       for (const element of [panelEls.current[side], edgeEls.current[side]]) {
         if (element === null) continue
@@ -241,6 +267,10 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     }
   }, [])
   const { columnRef, centerMeasured, measureCenter, draggingRef } = useCenterColumn(placePanels, anyPanelOpen)
+
+  useEffect(() => {
+    placePanels(columnRef.current)
+  }, [narrow, keyboardInset, placePanels, columnRef])
 
   const writePush = (side: PanelSide, push: number): void => {
     document.documentElement.style.setProperty(PANEL_SIDE_META[side].cssVar, `${push}px`)
@@ -523,7 +553,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
     : []
 
   const workbench = (
-    <div data-dsh-panel-host {...osFileDragShield}>
+    <div data-dsh-panel-host data-dsh-narrow={narrow ? 'true' : undefined} {...osFileDragShield}>
       <TabLifecycleHost
         sessionId={sessionId}
         state={state}
@@ -532,7 +562,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
         {PANEL_SIDES.map((side) => {
           const panel = state.panels[side]
           const meta = PANEL_SIDE_META[side]
-          const size = fittedSizes[side]
+          const size = narrow ? (meta.axis === 'x' ? viewport.width : layoutViewportHeight) : fittedSizes[side]
           return (
             <Panel
               key={side}
@@ -541,7 +571,7 @@ export function Sidebar(props: { ctx: Context; store: SidebarStore; nativeTabs?:
               size={size}
               sizeLimit={sizeLimitOf(side)}
               panelRef={(element) => { panelEls.current[side] = element }}
-              style={{
+              style={narrow ? narrowPanelPlacement(keyboardInset) : {
                 [meta.axis === 'x' ? 'width' : 'height']: size,
                 ...panelPlacement(side, initial, keyboardInset),
                 visibility: meta.axis !== CORNER_AXIS && !centerMeasured ? 'hidden' : undefined,
@@ -643,7 +673,19 @@ export function PanelToggle(props: { store: SidebarStore; side: PanelSide }) {
         data-active={open ? 'true' : undefined}
         aria-label={label}
         aria-pressed={open}
-        onClick={() => { store.reduce((s: SidebarState) => togglePanel(s, side)) }}
+        onClick={() => {
+          store.reduce((s: SidebarState) => {
+            const toggled = togglePanel(s, side)
+            if (typeof window !== 'undefined' && isNarrowWidth(window.innerWidth) && toggled.panels[side].open) {
+              const panels = { ...toggled.panels }
+              for (const other of PANEL_SIDES) {
+                if (other !== side && panels[other].open) panels[other] = { ...panels[other], open: false }
+              }
+              return { ...toggled, panels }
+            }
+            return toggled
+          })
+        }}
       >
         <span className={css.toggleGlyph} style={{ transform: meta.iconTransform }}>
           <IconPanelLeftOutlineRegular size={15} />
